@@ -5,7 +5,7 @@ import { spread, setOrder } from '../sim/units.ts';
 import { World } from '../sim/world.ts';
 import type { View } from '../render/view.ts';
 
-const ARMY = [['lynx', 'ranger', 'ranger', 'lynx', 'falcon', 'ranger', 'phantom', 'lynx', 'helios', 'ranger', 'skyranger'], ['bison', 'trooper', 'trooper', 'bison', 'flaktrack', 'trooper', 'behemoth', 'shock', 'trooper', 'bison', 'thunder']];
+const ARMY = [['lynx', 'ranger', 'phaser', 'rail', 'falcon', 'marksman', 'phantom', 'lynx', 'helios', 'ranger', 'wasp'], ['bison', 'trooper', 'pyro', 'tempest', 'flaktrack', 'trooper', 'behemoth', 'shock', 'psion', 'bison', 'vulture']];
 
 /** The battle behind the main menu: two computer players who never run out of soldiers. */
 export class Demo {

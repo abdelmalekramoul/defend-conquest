@@ -17,8 +17,8 @@ import { Sound } from './sound.ts';
 export type Screen = 'boot' | 'title' | 'conquest' | 'defend' | 'missions' | 'load' | 'save' | 'settings' | 'help' | 'loading' | 'play' | 'pause' | 'end';
 export interface Foe { side: Side | 'random'; lvl: number; team: number }
 /** What is chosen on the screens before a match. */
-export interface Plan { map: string; theme: Theme; size: number; players: number; seed: number; side: Side; color: number; foes: Foe[]; credits: number; supers: boolean; crates: boolean; sight: 'dark' | 'fog' | 'open'; escort: number; waves: number; lvl: number }
-export const FIRST: Plan = { map: 'valley', theme: 'green', size: 64, players: 2, seed: 1, side: 'coalition', color: 0, foes: [{ side: 'dominion', lvl: 0, team: 1 }, { side: 'random', lvl: 0, team: 2 }, { side: 'random', lvl: 0, team: 3 }], credits: 10000, supers: true, crates: true, sight: 'dark', escort: 6, waves: 15, lvl: 1 };
+export interface Plan { map: string; theme: Theme; size: number; players: number; seed: number; side: Side; color: number; foes: Foe[]; credits: number; supers: boolean; crates: boolean; sight: 'dark' | 'fog' | 'open'; escort: number; rush: number; waves: number; lvl: number }
+export const FIRST: Plan = { map: 'valley', theme: 'green', size: 64, players: 2, seed: 1, side: 'coalition', color: 0, foes: [{ side: 'dominion', lvl: 0, team: 1 }, { side: 'random', lvl: 0, team: 2 }, { side: 'random', lvl: 0, team: 3 }], credits: 10000, supers: true, crates: true, sight: 'dark', escort: 6, rush: 1, waves: 15, lvl: 1 };
 export const mapOf = (p: Plan): MapSpec => (p.map === 'random' ? randomMap(p.seed, p.players, p.theme, p.size) : MAPS.find(m => m.id === p.map) ?? MAPS[0]);
 export const LEVELS = ['Easy', 'Medium', 'Hard', 'Brutal'];
 const NAMES: Record<Side, string[]> = { coalition: ['General Hale', 'Colonel Brandt', 'Commander Osei'], dominion: ['Marshal Drozd', 'General Kessler', 'Colonel Markova'] };
@@ -49,9 +49,9 @@ export class Game {
   private seat(human: boolean, side: Side, color: number, lvl: number, team: number, name: string): Seat { return { human, side, color, lvl, team, name }; }
   setup(mode: 'conquest' | 'defend'): Setup {
     const p = this.plan, map = mapOf(p), free = COLORS.map((_, i) => i).filter(i => i !== p.color), used: Record<Side, number> = { coalition: 0, dominion: 0 }, seats = [this.seat(true, p.side, p.color, p.lvl, 0, 'You')]; const seed = (Math.random() * 1e9) | 0;
-    if (mode === 'defend') { const s: Side = p.side === 'coalition' ? 'dominion' : 'coalition'; seats.push(this.seat(false, s, p.color === 1 ? 0 : 1, p.lvl, 1, s === 'dominion' ? 'Dominion army' : 'Coalition army')); return { mode, map, seats, credits: p.credits, supers: p.supers, crates: p.crates, fog: p.sight === 'fog', open: p.sight === 'open', escort: Math.max(6, p.escort), waves: p.waves, seed }; }
+    if (mode === 'defend') { const s: Side = p.side === 'coalition' ? 'dominion' : 'coalition'; seats.push(this.seat(false, s, p.color === 1 ? 0 : 1, p.lvl, 1, s === 'dominion' ? 'Dominion army' : 'Coalition army')); return { mode, map, seats, credits: p.credits, supers: p.supers, crates: p.crates, fog: p.sight === 'fog', open: p.sight === 'open', escort: Math.max(6, p.escort), rush: p.rush, waves: p.waves, seed }; }
     for (let i = 0; i < map.players - 1; i++) { const f = p.foes[i], side = f.side === 'random' ? (Math.random() < 0.5 ? 'coalition' : 'dominion') : f.side, want = side === 'dominion' ? 1 : 0, at = Math.max(0, free.indexOf(want)); seats.push(this.seat(false, side, free.splice(at, 1)[0], f.lvl, f.team, NAMES[side][used[side]++ % 3])); }
-    return { mode, map, seats, credits: p.credits, supers: p.supers, crates: p.crates, fog: p.sight === 'fog', open: p.sight === 'open', escort: p.escort, waves: 0, seed };
+    return { mode, map, seats, credits: p.credits, supers: p.supers, crates: p.crates, fog: p.sight === 'fog', open: p.sight === 'open', escort: p.escort, rush: p.rush, waves: 0, seed };
   }
   start(mode: 'conquest' | 'defend') { options.last = this.plan as unknown as Record<string, unknown>; keep(); const s = this.setup(mode); void this.open(`${mode === 'defend' ? 'Defend' : 'Conquest'}: ${s.map.name}`, s.map, () => new World(s)); }
   mission(id: string) { const m = MISSIONS.find(q => q.id === id); if (!m) return; const s: Setup = { mode: 'mission', credits: 5000, supers: true, crates: false, fog: false, escort: 0, waves: 0, seed: 77, ...m.setup, mission: id, seats: m.seats }; void this.open(m.name, s.map, () => new World(s)); }

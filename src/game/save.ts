@@ -30,8 +30,10 @@ export const drop = (i: number | string) => localStorage.removeItem(slot(i));
 /** Names and dates of what is saved, newest first. */
 export const saves = () => ['auto', 1, 2, 3, 4, 5].map(i => { const t = localStorage.getItem(slot(i)); if (!t) return { i, name: '', at: 0, tick: 0 }; const at = Number(/"at":(\d+)/.exec(t)?.[1] ?? 0), name = JSON.parse(/"name":("(?:[^"\\]|\\.)*")/.exec(t)?.[1] ?? '""') as string, tick = Number(/"tick":(\d+)/.exec(t)?.[1] ?? 0); return { i, name, at, tick }; });
 
+/** How fast the clock of the game can run. */
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 /** Settings and progress stay in the browser. */
-export interface Options { sound: number; music: number; voice: number; speed: number; scroll: number; quality: number; right: boolean; edge: boolean; ui: number; tips: boolean; done: string[]; last?: Partial<Record<string, unknown>> }
-const FIRST: Options = { sound: 0.8, music: 0.55, voice: 0.9, speed: 1, scroll: 1, quality: 1, right: false, edge: true, ui: Math.min(1.5, Math.max(1, Math.round((globalThis.innerHeight ?? 720) / 90) / 10)), tips: true, done: [] };
+export interface Options { sound: number; music: number; voice: number; speed: number; pointer: number; scroll: number; quality: number; right: boolean; edge: boolean; ui: number; tips: boolean; done: string[]; last?: Partial<Record<string, unknown>> }
+const FIRST: Options = { sound: 0.8, music: 0.55, voice: 0.9, speed: 1, pointer: 0.6, scroll: 1, quality: 1, right: false, edge: true, ui: Math.min(1.5, Math.max(1, Math.round((globalThis.innerHeight ?? 720) / 90) / 10)), tips: true, done: [] };
 export const options: Options = (() => { try { return { ...FIRST, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...FIRST }; } })();
 export const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(options)); } catch { /* private window */ } };

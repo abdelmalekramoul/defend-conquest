@@ -27,6 +27,8 @@ export interface Ent {
   hx: number; hy: number;
   tgt: number; cool: number; cool2: number; burst: number; burst2: number;
   xp: number; vet: number; still: number; stuck: number; shotAt: number; hitAt: number;
+  /** How far the next corner of the way was at the last look. */
+  near?: number;
   /** Soldier: dug in. */
   dug?: boolean;
   hide?: boolean; spotted?: number;
@@ -38,6 +40,12 @@ export interface Ent {
   /** Jet: bombs left, home and place there. Ripper: the vehicle it sits in. */
   ammo?: number; home?: number; slot?: number; prey?: number;
   cargo?: Ent[];
+  /** Phase weapons: how much of it is already gone, and when it was hit last. */
+  fade?: number; fadeAt?: number;
+  /** Mind control: the psion who holds this one, whose it was before, and the one it holds itself. */
+  lord?: number; was?: number; slave?: number;
+  /** Still hangs on a parachute. */
+  chute?: boolean;
   /** Building: its first cell, ticks until it stands or is sold, repairs, exit door, haulers. */
   cx?: number; cy?: number; up?: number; sell?: number; fix?: boolean; rally?: [number, number]; first?: boolean; door?: number; dock?: number; busy?: number;
   kills?: number; charged?: number; drone?: number; gone?: boolean; mark?: string;
@@ -59,6 +67,10 @@ export interface Player {
   /** Things this player may not build in a mission. */
   ban: string[];
   alarm: { x: number; y: number; at: number }; said: Record<string, number>;
+  /** The power is cut until this tick. */
+  dark?: number;
+  /** Stolen training: new soldiers or vehicles start as veterans. */
+  elite?: { inf?: boolean; veh?: boolean };
   brain?: Brain; swarm?: boolean;
 }
 
@@ -74,6 +86,8 @@ export interface Setup {
   open?: boolean;
   /** Soldiers and tanks everybody starts with. */
   escort: number;
+  /** How much faster everything is built. */
+  rush?: number;
   waves: number; mission?: string; seed: number;
 }
 
@@ -82,6 +96,6 @@ export type Ev =
   | { k: 'shot'; g: string; id: number; x: number; y: number; z: number; tx: number; ty: number; tz: number; o: number; hero?: boolean }
   | { k: 'hit'; g: string; x: number; y: number; z: number; big: number; air?: boolean }
   | { k: 'die'; t: string; o: number; x: number; y: number; z: number; a: number; id: number; how: string }
-  | { k: 'fx'; f: 'phase' | 'sell' | 'build' | 'place' | 'capture' | 'cash' | 'crate' | 'levelup' | 'dig' | 'jump' | 'dump' | 'repair' | 'crush' | 'boom' | 'link' | 'bite'; x: number; y: number; z?: number; n?: number; o?: number; x2?: number; y2?: number }
+  | { k: 'fx'; f: 'phase' | 'sell' | 'build' | 'place' | 'capture' | 'cash' | 'crate' | 'levelup' | 'dig' | 'jump' | 'dump' | 'repair' | 'crush' | 'boom' | 'link' | 'bite' | 'heal' | 'shield' | 'mind' | 'psi'; x: number; y: number; z?: number; n?: number; o?: number; x2?: number; y2?: number }
   | { k: 'strike'; s: PowerId; o: number; x: number; y: number; x2: number; y2: number; step: number }
   | { k: 'say'; o: number; s: string; x?: number; y?: number; n?: string };

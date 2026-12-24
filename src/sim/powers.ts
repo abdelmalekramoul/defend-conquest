@@ -5,12 +5,17 @@ import { halt } from './units.ts';
 import type { World } from './world.ts';
 
 export const chargeTicks = (k: PowerId) => (k === 'nuke' || k === 'lance' ? 480 : 240) * TICKS;
+/** The building that gives this power. */
+const source = (w: World, p: Player, k: PowerId) => w.blds[p.id + 1].find(q => (DEFS[q.t].super === k || DEFS[q.t].aid === k) && !q.up && !q.sell);
+/** Who jumps out of the plane. */
+const PARAS = { coalition: ['ranger', 'ranger', 'ranger', 'medic', 'ranger', 'ranger', 'ranger'], dominion: ['trooper', 'trooper', 'trooper', 'pyro', 'trooper', 'trooper', 'flaktrooper', 'trooper', 'trooper'] };
 /** How far each superweapon reaches around its point, in cells. */
-export const POWER_SIZE: Record<PowerId, number> = { nuke: 6.5, lance: 3.6, gate: 2.3, veil: 2.3 };
+export const POWER_SIZE: Record<PowerId, number> = { nuke: 6.5, lance: 3.6, gate: 2.3, veil: 2.3, drop: 2.6 };
 
 export function tickPowers(w: World, p: Player) {
+  if (w.tick % 40 === 0 && !p.swarm) for (const b of w.blds[p.id + 1]) if (DEFS[b.t].aid && !b.up) p.sw[DEFS[b.t].aid!] ??= 0;
   for (const k of Object.keys(p.sw) as PowerId[]) {
-    const b = w.blds[p.id + 1].find(q => DEFS[q.t].super === k && !q.up && !q.sell); if (!b) { delete p.sw[k]; continue; }
+    const b = source(w, p, k); if (!b) { delete p.sw[k]; continue; }
     const full = chargeTicks(k); if (p.sw[k]! >= full || !w.powered(p)) continue;
     if (++p.sw[k]! >= full) w.say(p.id, `ready_${k}`);
   }
@@ -20,15 +25,17 @@ export const isReady = (p: Player, k: PowerId) => (p.sw[k] ?? 0) >= chargeTicks(
 /** Fires a superweapon. The phase gate needs a second point: where to send the vehicles. */
 export function launch(w: World, p: Player, k: PowerId, x: number, y: number, x2 = x, y2 = y): boolean {
   if (!isReady(p, k)) return false;
-  const b = w.blds[p.id + 1].find(q => DEFS[q.t].super === k)!; p.sw[k] = 0;
+  const b = source(w, p, k); if (!b) return false; p.sw[k] = 0;
   w.strikes.push({ k, o: p.id, x, y, x2, y2, t: 0, sx: b.x, sy: b.y }); w.ev.push({ k: 'strike', s: k, o: p.id, x: b.x, y: b.y, x2: x, y2: y, step: 0 }); b.busy = 80;
-  for (const q of w.players) if (q.human) w.say(q.id, `launch_${k}`, q.team === p.team || k === 'gate' || k === 'veil' ? undefined : x, y);
+  for (const q of w.players) if (q.human) w.say(q.id, `launch_${k}`, q.team === p.team || k === 'gate' || k === 'veil' || k === 'drop' ? undefined : x, y);
   return true;
 }
 
 /** Where the beam of the orbital lance touches the ground after t ticks. */
 export const lanceAt = (s: { x: number; y: number; t: number }) => { const a = s.t * 0.075, r = 2.3 * Math.min(1, Math.max(0, s.t - 44) / 60); return [s.x + Math.cos(a) * r, s.y + Math.sin(a) * r]; };
-export const LANCE_FROM = 44, LANCE_TO = 170, NUKE_HIT = 130;
+export const LANCE_FROM = 44, LANCE_TO = 170, NUKE_HIT = 130, DROP_AT = 100;
+/** Where the transport plane is after t ticks, and where it flies to. */
+export const planeAt = (s: { x: number; y: number; sx: number; sy: number }, t: number) => { const a = Math.atan2(s.y - s.sy, s.x - s.sx || 0.01), q = (t - DROP_AT) * 0.3; return [s.x + Math.cos(a) * q, s.y + Math.sin(a) * q, a]; };
 
 export function tickStrikes(w: World) {
   let k = 0;
@@ -40,6 +47,10 @@ export function tickStrikes(w: World) {
     } else if (s.k === 'lance') {
       if (s.t >= LANCE_FROM) { const [x, y] = lanceAt(s); w.wave(x, y, 1.7, 26, 'blast', undefined, s.o, true); }
       live = s.t < LANCE_TO;
+    } else if (s.k === 'drop') {
+      const l = PARAS[w.players[s.o].side], i = Math.round((s.t - DROP_AT) / 3 + l.length / 2);
+      if (s.t % 3 === DROP_AT % 3 && i >= 0 && i < l.length) { const [x, y, a] = planeAt(s, s.t), side = i % 2 ? 0.5 : -0.5, X = Math.min(w.n - 1, Math.max(1, x - Math.sin(a) * side)), Y = Math.min(w.n - 1, Math.max(1, y + Math.cos(a) * side)), c = w.paths.nearest(X, Y, w.areaL, w.areaL[w.field.cell(X, Y)] || w.mainArea()); if (c >= 0) { const here = w.field.cell(X, Y) === c, e = w.spawn(l[i], s.o, here ? X : (c % w.n) + 0.5, here ? Y : Math.floor(c / w.n) + 0.5, a); e.z = e.pz = 3.4; e.chute = true; if (w.players[s.o].elite?.inf) e.vet = 1; } }
+      live = s.t < DROP_AT * 2;
     } else if (s.k === 'gate') {
       if (s.t === 1) s.ids = w.units[s.o + 1].filter(u => DEFS[u.t].kind === 'veh' && !u.prey && !u.leave && dist(u.x, u.y, s.x, s.y) < POWER_SIZE.gate).map(u => u.id);
       if (s.t === 26) {

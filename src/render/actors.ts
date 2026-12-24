@@ -7,7 +7,7 @@ import type { Ent } from '../sim/state.ts';
 import type { World } from '../sim/world.ts';
 import { type Contact, foot } from './contact.ts';
 import type { Fx } from './fx.ts';
-import { DUST, FIRE, FLAT, GLOW, SMOKE } from './fx.ts';
+import { DUST, FIRE, FLAT, GLOW, RING, SMOKE } from './fx.ts';
 import type { Ground } from './ground.ts';
 import type { Herd } from './herd.ts';
 import type { Stage } from './stage.ts';
@@ -21,7 +21,7 @@ const tall = new Map<string, number>();
 /** Height of a moving door, so that it slides just out of sight. */
 const doorHeight = (t: string) => { let h = tall.get(t); if (h === undefined) { const p = model(t).parts.find(q => q.name === 'door')!; let a = 9, b = -9; for (let i = 1; i < p.pos.length; i += 3) { a = Math.min(a, p.pos[i]); b = Math.max(b, p.pos[i]); } tall.set(t, h = b - a); } return h; };
 /** Widths of the marks that tracks and wheels leave. */
-const RUTS: Record<string, [number, number]> = { lynx: [0.76, 0.8], bison: [0.82, 0.9], behemoth: [1.15, 1], phantom: [0.76, 0.7], helios: [0.72, 0.7], d_hauler: [0.86, 0.9], c_hauler: [0.79, 0.55], thunder: [0.6, 0.5], falcon: [0.62, 0.45], flaktrack: [0.62, 0.6], c_mhq: [1.03, 0.7], d_mhq: [1.11, 1] };
+const RUTS: Record<string, [number, number]> = { lynx: [0.76, 0.8], bison: [0.82, 0.9], behemoth: [1.15, 1], phantom: [0.76, 0.7], helios: [0.72, 0.7], rail: [0.79, 0.8], tempest: [0.86, 0.9], demo: [0.62, 0.5], mender: [0.66, 0.55], d_hauler: [0.86, 0.9], c_hauler: [0.79, 0.55], thunder: [0.6, 0.5], falcon: [0.62, 0.45], flaktrack: [0.62, 0.6], c_mhq: [1.03, 0.7], d_mhq: [1.11, 1] };
 
 /** Draws units and buildings between two ticks of the simulation. */
 export class Actors {
@@ -29,14 +29,14 @@ export class Actors {
   constructor(theme: string) { this.tree = theme === 'snow' ? 'firsnow2' : theme === 'desert' ? 'palm' : 'oak2'; }
   get(e: Ent): Anim { let a = this.anim.get(e.id); if (!a) this.anim.set(e.id, a = { x: e.x, y: e.y, walk: e.id * 0.7, roll: 0, kick: 0, shot: e.shotAt, nx: 0, nz: 0, bank: 0, a: e.a, mark: 0, fume: Math.random(), swing: 0, seen: 0, h: 0 }); return a; }
   /** Can the player see this one at all? */
-  static shown(w: World, me: number, e: Ent) { if (e.prey || e.gone) return false; if (me < 0) return true; const p = w.players[me], own = e.o >= 0 && w.players[e.o].team === p.team; if (own) return true; const c = w.field.cell(e.x, e.y); if (!p.seen[c] || (e.cx === undefined && p.vis && !p.vis[c])) return false; return e.t === 'sub' ? visible(w, me, e) : true; }
+  static shown(w: World, me: number, e: Ent) { if (e.prey || e.gone) return false; if (me < 0) return true; const p = w.players[me], own = e.o >= 0 && w.players[e.o].team === p.team; if (own) return true; const c = w.field.cell(e.x, e.y); if (!p.seen[c] || (e.cx === undefined && p.vis && !p.vis[c])) return false; return e.hide && e.t !== 'phantom' ? visible(w, me, e) : true; }
 
   draw(w: World, me: number, k: number, dt: number, time: number, stage: Stage, herd: Herd, dark: Contact, fx: Fx, ground: Ground) {
     this.frame++; const f = w.field, strong = w.players.map(p => w.powered(p)), snow = f.spec.theme;
     for (const e of w.ents) {
       if (e.gone || e.prey) continue; const b = e.cx !== undefined, x = b ? e.x : lerp(e.px, e.x, k), y = b ? e.y : lerp(e.py, e.y, k);
       if (!stage.sees(x, y, b ? 5.5 : 3.5) || !Actors.shown(w, me, e)) { const q = this.anim.get(e.id); if (q) { q.x = x; q.y = y; } continue; }
-      const q = this.get(e), team = e.o >= 0 ? TEAM[w.players[e.o].color] : GREY, left = e.hp / e.max, dmg = left < 0.6 ? (DEFS[e.t].kind === 'inf' ? 0.32 : 1) * (0.14 + 0.56 * smooth(0.6, 0, left)) : 0, mode = e.veil ? 1 : 0; q.seen = this.frame;
+      const q = this.get(e), team = e.o >= 0 ? TEAM[w.players[e.o].color] : GREY, left = e.hp / e.max, dmg = left < 0.6 ? (DEFS[e.t].kind === 'inf' ? 0.32 : 1) * (0.14 + 0.56 * smooth(0.6, 0, left)) : 0, mode = e.veil ? 1 : e.fade || (e.t === 'phaser' && e.wait) ? 3 : 0; q.seen = this.frame;
       if (e.shotAt !== q.shot) { q.shot = e.shotAt; q.kick = 1; } q.kick = Math.max(0, q.kick - dt * 5.5);
       if (b) this.building(w, e, q, team, dmg, mode, dt, time, strong, herd, dark, fx); else this.unit(w, e, q, x, y, team, dmg, mode, k, dt, time, me, herd, dark, fx, ground, snow);
     }
@@ -65,6 +65,7 @@ export class Actors {
       herd.add(e.t, i, P, team, rise, dmg, 0, md);
     });
     if (rise < 1) { if (Math.random() < dt * 26) { const a = Math.random() * 6.28, r = Math.max(d.w!, d.h!) * 0.55; fx.add(DUST, e.x + Math.cos(a) * r, h + 0.15, e.y + Math.sin(a) * r, { life: 1, s0: 0.5, s1: 1.3, c0: 0xb8ab96, a: 0.5, vy: 0.4, vx: Math.cos(a) * 0.5, vz: Math.sin(a) * 0.5 }); } return; }
+    if (e.fade) fx.now(GLOW, e.x, h + 0.6, e.y, d.w! * 2.4, d.w! * 2.4, 0, 0x50c0ff, 0.25 + 0.6 * Math.min(1, e.fade / e.max));
     if (live && !dmg) this.lamps(e.t, M, fx, time, 1); else if (live) this.lamps(e.t, M, fx, time * 1.7, 0.6);
     // steam and smoke from the chimneys, then smoke and fire from the damage
     q.fume += dt; if (q.fume > 0.17) {
@@ -75,12 +76,13 @@ export class Actors {
   }
 
   private unit(w: World, e: Ent, q: Anim, x: number, y: number, team: THREE.Color, dmg: number, mode: number, k: number, dt: number, time: number, me: number, herd: Herd, dark: Contact, fx: Fx, ground: Ground, theme: string) {
-    const d = DEFS[e.t], f = w.field, sea = d.kind === 'sea', air = !!d.fly, z = lerp(e.pz, e.z, k), a = lerpAngle(e.pa, e.a, k), ta = lerpAngle(e.pta, e.ta, k), step = Math.min(0.5, dist(x, y, q.x, q.y)); let h = sea ? SEA : f.z(x, y) + z;
+    const d = DEFS[e.t], f = w.field, sea = d.kind === 'sea' && !(d.hover && f.z(x, y) > SEA + 0.02), air = !!d.fly, z = lerp(e.pz, e.z, k), a = lerpAngle(e.pa, e.a, k), ta = lerpAngle(e.pta, e.ta, k), step = Math.min(0.5, dist(x, y, q.x, q.y)); let h = sea ? SEA : f.z(x, y) + z;
     const own = me < 0 || (e.o >= 0 && w.players[e.o].team === w.players[me].team), veiled = !!e.hide;
     if (e.t === 'phantom' && veiled && !own && !visible(w, me, e)) { M.makeRotationY(e.id); M.setPosition(x, h, y); herd.add(this.tree, 0, M, team); return; }
-    if (e.t === 'phantom' && veiled && !mode) mode = 3; const by = d.kind === 'inf';
+    if ((e.t === 'phantom' || e.t === 'spy') && veiled && !mode) mode = 3; const by = d.kind === 'inf';
     // which way is up: vehicles lean with the ground, jets lean into the turn, ships roll in the waves
     let nx = 0, nz = 0; if (!by && !sea && z < 0.4) { const r = 0.32; nx = -(f.z(x + r, y) - f.z(x - r, y)) / (2 * r); nz = -(f.z(x, y + r) - f.z(x, y - r)) / (2 * r); } if (sea) { nx = Math.sin(time * 1.1 + e.id) * 0.02; nz = Math.cos(time * 0.9 + e.id) * 0.02; h += Math.sin(time * 1.3 + e.id) * 0.02 - (e.t === 'sub' ? (veiled ? 0.3 : 0.12) : 0); }
+    if ((e.t === 'wasp' || e.t === 'vulture') && z > 0.4 && dt > 0) { const v = Math.min(0.2, step / dt * 0.055); nx = Math.cos(a) * v; nz = Math.sin(a) * v; }
     const g = Math.min(1, dt * 9); q.nx += (nx - q.nx) * g; q.nz += (nz - q.nz) * g; const wa = clamp(wrap(a - q.a) / Math.max(dt, 0.001), -3, 3); q.a = a; q.bank += ((air && !by ? wa * (e.t === 'airship' ? 0.12 : 0.34) : 0) - q.bank) * Math.min(1, dt * 5);
     Y.set(q.nx, 1, q.nz).normalize(); X.set(Math.cos(a), 0, Math.sin(a)); X.addScaledVector(Y, -X.dot(Y)).normalize(); Z.crossVectors(X, Y); if (q.bank) { Y.addScaledVector(Z, q.bank).normalize(); Z.crossVectors(X, Y); }
     if (air && z > 0.4) { h += Math.sin(time * 1.7 + e.id) * (e.t === 'airship' ? 0.05 : 0.04); } q.h = h;
@@ -88,6 +90,7 @@ export class Actors {
     if (e.dug) { M.makeRotationY(-a); M.setPosition(x, h, y); herd.add('f_bags', 0, M, team); h -= 0.07; }
     M.makeBasis(X, Y, Z); if (q.kick && !by && d.gun && !sea) { h += 0; x -= Math.cos(ta) * 0.035 * q.kick; y -= Math.sin(ta) * 0.035 * q.kick; } M.setPosition(x, h, y); if (!sea && z < 0.4) { if (by) dark.add(M, 0, 0, 0.17, 0.17, 0.6); else { const u = foot(e.t); dark.add(M, u[0], u[1], u[2] + 0.13, u[3] + 0.13, 0.8); } }
     if (step < 0.4) q.roll += step * 8.5 * (e.v < 0 ? -1 : 1); if (q.roll > 1000) q.roll -= 1000;
+    if (e.chute && z > 0.12) { M.setPosition(x, h, y); herd.add('f_chute', 0, M, team); }
     const m = model(e.t), sw = by && step > 0.0004 && z < 0.4 ? Math.sin(q.walk) * 0.62 : 0;
     m.parts.forEach((part, i) => {
       if (part.name === 'body') { herd.add(e.t, i, M, team, 1, dmg, q.roll, mode); return; }
@@ -109,6 +112,8 @@ export class Actors {
     }
     if (sea && step > 0.002 && q.mark > 0.16 && !(veiled && !own)) { q.mark = 0; for (const s of [1, -1]) fx.add(FLAT + DUST, x + Math.cos(a) * d.r! * 0.6 - Math.sin(a) * 0.2 * s, SEA + 0.03, y + Math.sin(a) * d.r! * 0.6 + Math.cos(a) * 0.2 * s, { life: 1.9, s0: 0.3, s1: 0.85, c0: 0xe8f6ff, a: veiled ? 0.18 : 0.5, vx: -Math.sin(a) * 0.35 * s, vz: Math.cos(a) * 0.35 * s }); }
     if (e.t === 'skyranger' && z > 0.1 && q.fume > 0.05) { q.fume = 0; fx.add(FIRE, x - Math.cos(a) * 0.11, h + 0.14, y - Math.sin(a) * 0.11, { life: 0.22, s0: 0.17, s1: 0.05, c0: 0xffd080, c1: 0xff5010, add: 0.95, vy: -1.6 }); if (Math.random() < 0.4 * den) fx.add(SMOKE, x - Math.cos(a) * 0.12, h, y - Math.sin(a) * 0.12, { life: 0.7, s0: 0.1, s1: 0.35, c0: 0xd8d8d8, a: 0.28, vy: -0.7 }); }
+    if (e.slave) { const t = w.byId.get(e.slave); if (t && dist(t.x, t.y, x, y) < 40) { const th = f.z(t.x, t.y) + t.z + 0.75; fx.now(FLAT + RING, t.x, f.z(t.x, t.y) + 0.06, t.y, 1.25, 1.25, 0, 0xb060ff, 0.6 + 0.2 * Math.sin(time * 5)); fx.now(GLOW, t.x, th, t.y, 0.9, 0.9, 0, 0xb060ff, 0.5); fx.line(x, h + 0.6, y, t.x, th, t.y, 0.05, 0xa060ff, 0.22 + 0.1 * Math.sin(time * 7)); } }
+    if (e.fade) { const s = Math.min(1, e.fade / e.max); fx.now(GLOW, x, h + 0.25, y, 1.6 + s, 1.6 + s, 0, 0x50c0ff, 0.35 + 0.5 * s); }
     if (e.t === 'kestrel' && z > 0.3) { fx.now(GLOW, x - Math.cos(a) * 0.68, h + 0.2, y - Math.sin(a) * 0.68, 0.7, 0.7, 0, 0xff9a40, 0.85); if (q.mark > 0.3) { q.mark = 0; for (const s of [1, -1]) fx.add(SMOKE + 1, x - Math.cos(a) * 0.4 - Math.sin(a) * 0.68 * s, h + 0.2, y - Math.sin(a) * 0.4 + Math.cos(a) * 0.68 * s, { life: 0.9, s0: 0.07, s1: 0.2, c0: 0xffffff, a: 0.3 }); } }
     const left = e.hp / e.max; if (left < 0.42 && !by && !(veiled && !own) && Math.random() < dt * 9 * den) fx.add(SMOKE + Math.floor(Math.random() * 3), x + (Math.random() - 0.5) * 0.3, h + 0.35 + (e.t === 'airship' ? 0.8 : 0), y + (Math.random() - 0.5) * 0.3, { life: 1.3, s0: 0.2, s1: 0.75, c0: left < 0.2 ? 0x1c1a19 : 0x55524e, c1: 0x6a6660, a: 0.55, vy: 0.9, vx: 0.15, vz: -0.12, spin: 0.5 });
     if (left < 0.2 && !by && Math.random() < dt * 8) fx.add(FIRE, x + (Math.random() - 0.5) * 0.25, h + 0.35, y + (Math.random() - 0.5) * 0.25, { life: 0.4, s0: 0.3, s1: 0.1, c0: 0xffc050, c1: 0xd04010, add: 0.8, vy: 0.9 });

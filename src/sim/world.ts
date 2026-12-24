@@ -1,12 +1,12 @@
 import { DEFS, TICKS, VERSUS, isBuilding, isWall, lineOf, type Def, type LineId, type PowerId, type Role, type Warhead } from '../data/rules.ts';
 import { Rng, clamp, dist } from '../core/math.ts';
-import { Field, ORE_MAX } from './field.ts';
+import { Field, ORE_MAX, SEA } from './field.ts';
 import { Paths } from './paths.ts';
 import type { Brain, Ent, Ev, Line, Player, Setup, Shot, Strike } from './state.ts';
 import { runLines, tickBuilding } from './base.ts';
 import { tickShots } from './fight.ts';
 import { tickPowers, tickStrikes } from './powers.ts';
-import { solvePaths, tickUnit } from './units.ts';
+import { halt, solvePaths, tickUnit } from './units.ts';
 import { think } from './brain.ts';
 import { startMode, tickMode, type ModeState } from './modes.ts';
 
@@ -26,6 +26,8 @@ export class World {
   // the grid: who is built where, where ground units and ships may go
   bld: Int32Array; walk: Uint8Array; sail: Uint8Array; toll: Uint8Array; crowd: Uint8Array;
   areaL: Uint16Array; areaS: Uint16Array; mainL = 0; mainS = 0; dirty = true;
+  /** Where hover craft go: land, water and the beach between them. */
+  glide: Uint8Array; areaG: Uint16Array; mainG = 0; private beach: Uint8Array;
   private heads: Int32Array; private after: number[] = [];
 
   constructor(setup: Setup, fresh = true) {
@@ -33,8 +35,9 @@ export class World {
     const n = this.n = this.field.n, c = n * n;
     this.paths = new Paths(n);
     this.bld = new Int32Array(c); this.walk = Uint8Array.from(this.field.land); this.sail = Uint8Array.from(this.field.water); this.toll = new Uint8Array(c); this.crowd = new Uint8Array(c);
-    this.areaL = new Uint16Array(c); this.areaS = new Uint16Array(c); this.heads = new Int32Array(c);
+    this.areaL = new Uint16Array(c); this.areaS = new Uint16Array(c); this.heads = new Int32Array(c); this.glide = new Uint8Array(c); this.areaG = new Uint16Array(c); this.beach = shore(this.field);
     for (const [x, y] of this.field.drills) this.walk[y * n + x] = 0;
+    for (let i = 0; i < c; i++) this.glide[i] = this.walk[i] | this.sail[i] | this.beach[i];
     setup.seats.forEach((s, i) => this.players.push(newPlayer(i, s.name, s.side, s.color, s.team, s.human, s.lvl, setup.credits, c)));
     for (let i = 0; i <= this.players.length; i++) { this.units.push([]); this.blds.push([]); }
     if (fresh) { for (const s of this.field.sites) this.raise(s.t, -1, s.x, s.y, true); startMode(this); this.census(); this.reveal(); }
@@ -71,19 +74,19 @@ export class World {
   /** Marks the ground under a building as taken. */
   occupy(e: Ent) {
     const d = DEFS[e.t], cx = e.cx!, cy = e.cy!;
-    for (let y = cy; y < cy + d.h!; y++) for (let x = cx; x < cx + d.w!; x++) { const i = y * this.n + x; this.bld[i] = e.id; this.walk[i] = 0; this.sail[i] = 0; }
-    for (const [x, y] of d.open ?? []) { const i = (cy + y) * this.n + cx + x; this.walk[i] = this.field.land[i]; this.toll[i] = 5; }
+    for (let y = cy; y < cy + d.h!; y++) for (let x = cx; x < cx + d.w!; x++) { const i = y * this.n + x; this.bld[i] = e.id; this.walk[i] = 0; this.sail[i] = 0; this.glide[i] = 0; }
+    for (const [x, y] of d.open ?? []) { const i = (cy + y) * this.n + cx + x; this.walk[i] = this.glide[i] = this.field.land[i]; this.toll[i] = 5; }
     this.dirty = true;
   }
   /** Frees the ground under a building. */
   private clear(e: Ent) {
     const d = DEFS[e.t];
-    for (let y = e.cy!; y < e.cy! + d.h!; y++) for (let x = e.cx!; x < e.cx! + d.w!; x++) { const i = y * this.n + x; this.bld[i] = 0; this.walk[i] = this.field.land[i]; this.sail[i] = this.field.water[i]; this.toll[i] = 0; }
+    for (let y = e.cy!; y < e.cy! + d.h!; y++) for (let x = e.cx!; x < e.cx! + d.w!; x++) { const i = y * this.n + x; this.bld[i] = 0; this.walk[i] = this.field.land[i]; this.sail[i] = this.field.water[i]; this.glide[i] = this.walk[i] | this.sail[i] | this.beach[i]; this.toll[i] = 0; }
     this.dirty = true;
   }
   /** Takes something off the field without any noise. */
   drop(e: Ent) {
-    if (e.gone) return; e.gone = true; e.hp = Math.min(e.hp, 0);
+    if (e.gone) return; if (e.slave) this.free(e); if (e.lord) { const l = this.byId.get(e.lord); if (l) l.slave = 0; e.lord = 0; } e.gone = true; e.hp = Math.min(e.hp, 0);
     this.byId.delete(e.id); const l = (isBuilding(e.t) ? this.blds : this.units)[e.o + 1], i = l.indexOf(e); if (i >= 0) l.splice(i, 1);
     if (isBuilding(e.t)) this.clear(e);
   }
@@ -92,11 +95,30 @@ export class World {
     e.o = o; l[o + 1].push(e); e.tgt = 0; e.ord = { k: 'guard' }; e.next = []; e.fix = false; if (e.dock) e.dock = 0;
   }
 
+  /** A psion takes over somebody else's unit, for as long as he lives. */
+  charm(e: Ent, t: Ent) { this.free(e); this.say(t.o, 'Unit taken over', t.x, t.y, undefined, 5); t.was = t.o; t.lord = e.id; e.slave = t.id; this.give(t, e.o); halt(t); t.hx = t.x; t.hy = t.y; this.ev.push({ k: 'fx', f: 'mind', x: t.x, y: t.y }); }
+  free(e: Ent) { const t = e.slave ? this.byId.get(e.slave) : undefined; e.slave = 0; if (!t || t.lord !== e.id) return; t.lord = 0; if (this.players[t.was!].dead) this.kill(t); else { this.give(t, t.was!); halt(t); t.hx = t.x; t.hy = t.y; } }
+
   // ---------------------------------------------------------------- damage
+  /** Phase weapons do not hurt: they hold their target still and erase it bit by bit. */
+  fade(t: Ent, n: number, src: Ent | undefined, o: number) {
+    if (t.gone || t.veil) return; t.fade = (t.fade ?? 0) + n * (DEFS[t.t].kind === 'bld' ? 0.8 : 1); t.fadeAt = t.hitAt = this.tick;
+    if (this.foes(t.o, o) && t.cx !== undefined) { this.players[t.o].alarm = { x: t.x, y: t.y, at: this.tick }; this.say(t.o, 'Our base is under attack', t.x, t.y, undefined, 25); }
+    if (t.fade >= t.max) this.kill(t, src, o, 'phase');
+  }
+  /** Shield generators take the damage for what stands under their dome. Returns what is left of it. */
+  private screen(t: Ent, dmg: number, src: Ent | undefined) {
+    for (const b of this.blds[t.o + 1]) {
+      const R = DEFS[b.t].shield; if (!R || b.up || b.fade || !(b.charged! > 0) || !this.powered(this.players[b.o]) || gapTo(b.x, b.y, t) > R || (src && dist(src.x, src.y, b.x, b.y) < R)) continue;
+      const k = Math.min(dmg, b.charged!); b.charged! -= k; dmg -= k; if (this.tick !== b.shotAt) this.ev.push({ k: 'fx', f: 'shield', x: b.x, y: b.y, n: b.charged! > 0 ? 1 : 0, x2: src?.x ?? t.x, y2: src?.y ?? t.y }); b.shotAt = this.tick; if (b.charged! <= 0) b.wait = 12 * TICKS; if (dmg <= 0) return 0;
+    }
+    return dmg;
+  }
   hurt(t: Ent, raw: number, wh: Warhead, src: Ent | undefined, o: number) {
     if (t.gone || t.hp <= 0) return;
     const d = DEFS[t.t]; if (t.veil && t.veil > 0) return;
     let dmg = raw * VERSUS[wh][d.kind === 'air' || (d.fly && t.z > 0.4) ? 'air' : d.armor];
+    if (dmg > 0 && t.o >= 0 && this.players[t.o].count.c_shield && wh !== 'bite' && wh !== 'drone') dmg = this.screen(t, dmg, src);
     if (t.dug) dmg *= 0.5; if (t.vet) dmg /= t.vet === 1 ? 1.25 : 1.5;
     if (dmg <= 0) return;
     t.hp -= dmg; t.hitAt = this.tick;
@@ -116,16 +138,19 @@ export class World {
       if (src && !src.gone && DEFS[src.t].kind !== 'bld') { src.kills = (src.kills ?? 0) + 1; src.xp += d.cost || 300; const c = DEFS[src.t].cost, v = src.xp >= c * 6 ? 2 : src.xp >= c * 2.5 ? 1 : 0; if (v > src.vet) { src.vet = v; this.ev.push({ k: 'fx', f: 'levelup', x: src.x, y: src.y, z: src.z, o: src.o }); this.say(src.o, 'Unit promoted', src.x, src.y, undefined, 4); } }
     }
     this.ev.push({ k: 'die', t: t.t, o: t.o, x: t.x, y: t.y, z: t.z, a: t.a, id: t.id, how });
-    const riders = t.cargo ?? []; t.cargo = undefined;
+    // who sits inside gets out, unless the transport sinks or is gone from time
+    const riders = how === 'phase' || (d.hover && !this.walk[this.field.cell(t.x, t.y)]) ? [] : t.cargo ?? []; t.cargo = undefined;
     this.drop(t);
     riders.forEach((r, i) => { const a = i * 2.4; this.unpack(r, t.o >= 0 ? t.o : r.o, t.x + Math.cos(a) * 0.6, t.y + Math.sin(a) * 0.6); r.hp = Math.max(1, r.hp * 0.55); });
     if (p && !b) this.say(t.o, d.kind === 'inf' ? 'Soldier lost' : 'Unit lost', t.x, t.y, undefined, 8);
     if (b && !isWall(t.t)) {
       if (p) this.say(t.o, 'Building destroyed', t.x, t.y, undefined, 5);
+      if (how === 'phase') return;
       if (t.t === 'd_nuke') this.wave(t.x, t.y, 5, 420, 'blast', undefined, -1, true);
       else if (p && !t.up && this.rng.chance(0.4)) this.spawn(p.side === 'coalition' ? 'ranger' : 'trooper', t.o, t.x, t.y);
     }
     if (t.t === 'airship') this.wave(t.x, t.y, 1.8, 160, 'blast', undefined, -1, true);
+    if (t.t === 'demo' && how !== 'phase') { const g = d.gun!; this.wave(t.x, t.y, g.splash!, g.dmg * [1, 1.25, 1.5][t.vet], g.wh, undefined, t.o, true); this.rads.push({ x: t.x, y: t.y, r: 1.8, t: 7 * TICKS }); }
   }
   /** Damage around a point. `all` also hurts friends. */
   wave(x: number, y: number, r: number, dmg: number, wh: Warhead, src: Ent | undefined, o: number, all = false, skip = 0, high = false) {
@@ -143,7 +168,9 @@ export class World {
     this.join(r); return r;
   }
   /** Works out again which cells can reach each other, and which land and which sea is the largest. */
-  areas() { this.dirty = false; this.mainL = this.paths.label(this.walk, this.areaL); this.mainS = this.paths.label(this.sail, this.areaS); }
+  areas() { this.dirty = false; this.mainL = this.paths.label(this.walk, this.areaL); this.mainS = this.paths.label(this.sail, this.areaS); this.mainG = this.paths.label(this.glide, this.areaG); }
+  /** The cells a kind of unit may use, and their areas. */
+  realm(d: Def): [Uint8Array, Uint16Array] { return d.hover ? [this.glide, this.areaG] : d.kind === 'sea' ? [this.sail, this.areaS] : [this.walk, this.areaL]; }
   mainArea() { return this.mainL; }
 
   // ---------------------------------------------------------------- one tick
@@ -183,10 +210,10 @@ export class World {
 
   passable(e: Ent, x: number, y: number) {
     if (x < 0 || y < 0 || x >= this.n || y >= this.n) return false;
-    const c = Math.floor(y) * this.n + Math.floor(x); return (DEFS[e.t].kind === 'sea' ? this.sail : this.walk)[c] === 1;
+    const c = Math.floor(y) * this.n + Math.floor(x); return this.realm(DEFS[e.t])[0][c] === 1;
   }
   shift(e: Ent, dx: number, dy: number) {
-    if (e.z > 0.4) { if (this.field.within(e.x + dx, e.y + dy, 0)) { e.x += dx; e.y += dy; } return; }
+    if (e.z > 0.4) { const f = this.field, { x, y } = e; if (f.within(x + dx, y + dy, 0)) { e.x += dx; e.y += dy; } else if (f.within(x + dx, y, 0)) e.x += dx; else if (f.within(x, y + dy, 0)) e.y += dy; return; } // slides along the edge of the map
     const inside = this.passable(e, e.x, e.y);
     if (!inside || this.passable(e, e.x + dx, e.y)) e.x = clamp(e.x + dx, 0.5, this.n - 0.5);
     if (!inside || this.passable(e, e.x, e.y + dy)) e.y = clamp(e.y + dy, 0.5, this.n - 0.5);
@@ -220,6 +247,7 @@ export class World {
     for (const p of this.players) {
       const roles: Record<Role, number> = { hq: 0, power: 0, refinery: 0, barracks: 0, factory: 0, radar: 0, depot: 0, lab: 0, yard: 0 }, count: Record<string, number> = {}; let power = 0, drain = 0;
       for (const b of this.blds[p.id + 1]) { const d = DEFS[b.t]; if (b.up || b.sell) continue; count[b.t] = (count[b.t] ?? 0) + 1; if (d.role) roles[d.role]++; if (d.power) { if (d.power > 0) power += d.power * (0.4 + 0.6 * b.hp / b.max); else drain -= d.power; } }
+      if ((p.dark ?? 0) > this.tick) power = 0;
       for (const u of this.units[p.id + 1]) { count[u.t] = (count[u.t] ?? 0) + 1; for (const c of u.cargo ?? []) count[c.t] = (count[c.t] ?? 0) + 1; }
       const low = p.drain > p.power, radar = p.radar;
       Object.assign(p, { roles, count, power: Math.round(power), drain }); p.radar = roles.radar > 0 && drain <= power;
@@ -280,6 +308,13 @@ export function newPlayer(id: number, name: string, side: Player['side'], color:
     stats: { made: 0, built: 0, lost: 0, lostB: 0, kills: 0, razed: 0, ore: 0 }, brain: human ? undefined : newBrain() };
 }
 export const newBrain = (): Brain => ({ wave: 0, at: 0, squads: [], gx: 0, gy: 0, plan: 0, jets: 0, eng: 0, look: 0 });
+
+/** Cells between land and water that are flat enough for a hover craft. */
+function shore(f: Field) {
+  const { n, h } = f, N = n + 1, out = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; if (!f.inside[i] || f.land[i] || f.water[i] || f.tree[i]) continue; const q = [h[y * N + x], h[y * N + x + 1], h[(y + 1) * N + x], h[(y + 1) * N + x + 1]], lo = Math.min(...q), hi = Math.max(...q); if (lo < SEA + 0.05 && hi < SEA + 0.85) out[i] = 1; }
+  return out;
+}
 
 /** Distance from a point to the edge of a building, or to the middle of a unit. */
 export function gapTo(x: number, y: number, t: Ent) {

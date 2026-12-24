@@ -15,16 +15,18 @@ const LEVEL = [
   { first: 4, gap: 1.9, worth: 4500, more: 3200, max: 64, haulers: 8, guns: 1.8, pace: 0.8 },
 ];
 const MIX: Record<string, [string, number][]> = {
-  coalition: [['ranger', 5], ['hound', 1], ['skyranger', 1.5], ['agent', 1], ['lynx', 6], ['falcon', 2.5], ['phantom', 2.5], ['helios', 4], ['destroyer', 3], ['cruiser', 1]],
-  dominion: [['trooper', 6], ['flaktrooper', 2], ['shock', 3], ['hound', 0.7], ['major', 1], ['bison', 6], ['flaktrack', 2], ['ripper', 1.5], ['thunder', 2], ['behemoth', 4], ['airship', 1.2], ['sub', 3], ['dread', 2]],
+  coalition: [['ranger', 5], ['hound', 0.8], ['medic', 0.5], ['marksman', 1.6], ['skyranger', 1.4], ['spy', 0.4], ['phaser', 0.9], ['agent', 1], ['lynx', 5.5], ['falcon', 2.3], ['mender', 0.5], ['rail', 2.6], ['wasp', 1.6], ['phantom', 2.2], ['helios', 3.6], ['destroyer', 3], ['cruiser', 1], ['carrier', 1.6]],
+  dominion: [['trooper', 6], ['flaktrooper', 1.8], ['pyro', 1.8], ['medic', 0.4], ['shock', 2.6], ['hound', 0.6], ['psion', 0.8], ['major', 1], ['bison', 5.5], ['flaktrack', 1.8], ['mender', 0.4], ['ripper', 1.3], ['thunder', 1.7], ['tempest', 2.4], ['vulture', 1.3], ['demo', 0.5], ['behemoth', 3.6], ['airship', 1.1], ['hydra', 1.6], ['sub', 3], ['dread', 2]],
 };
 const worth = (e: Ent) => DEFS[e.t].cost || 300;
+/** Goes along with the army. */
+const fights = (e: Ent) => !!(DEFS[e.t].gun || DEFS[e.t].mends) && !isHauler(e.t);
 
 export function think(w: World, p: Player) {
   const t = w.tick + p.id * 4; if (t % 10) return;
   const b = p.brain!, L = LEVEL[p.lvl], mine = w.units[p.id + 1], base = w.blds[p.id + 1];
   if (p.swarm) { if (t % 40 === 0) squads(w, p); return; }
-  if (!b.at) b.at = L.first * MIN * (0.9 + w.rng.next() * 0.25);
+  if (!b.at) b.at = L.first * 0.9 * MIN * (0.9 + w.rng.next() * 0.25);
   const hq = base.find(e => DEFS[e.t].role === 'hq');
   if (!hq) { const m = mine.find(e => e.t.endsWith('_mhq')); if (m) { if (m.ord.k === 'guard') { const h = base[0]; if (h && dist(h.x, h.y, m.x, m.y) > 12) setOrder(w, m, { k: 'move', x: h.x + 4, y: h.y + 4 }); else deploy(w, m); } } else if (canBuild(w, p, `${p.side[0]}_mhq`) && !p.lines.veh.q.length) order(w, p, `${p.side[0]}_mhq`); }
   if (hq && t % 20 === 0) build(w, p, hq);
@@ -34,8 +36,12 @@ export function think(w: World, p: Player) {
 }
 
 // ---------------------------------------------------------------- building the base
+/** Minutes on the clock of this commander. */
+const hour = (w: World, p: Player) => w.tick * 1.35 / MIN / LEVEL[p.lvl].pace;
+/** A long battle is decided by a superweapon: saves its money until there is one. */
+const saving = (w: World, p: Player) => { const sup = p.side === 'coalition' ? 'c_lance' : 'd_silo'; return w.setup.supers && p.lvl > 0 && !!p.roles.lab && !p.count[sup] && hour(w, p) > 13 && !p.lines.def.q.includes(sup) && canBuild(w, p, sup); };
 function build(w: World, p: Player, hq: Ent) {
-  const L = LEVEL[p.lvl], s = p.side[0], b = p.brain!, min = w.tick / MIN / L.pace, own = w.blds[p.id + 1], have = (r: Role) => own.filter(e => DEFS[e.t].role === r).length, rich = p.credits > 3500;
+  const L = LEVEL[p.lvl], s = p.side[0], b = p.brain!, min = hour(w, p), save = saving(w, p), own = w.blds[p.id + 1], have = (r: Role) => own.filter(e => DEFS[e.t].role === r).length, rich = p.credits > 3500;
   for (const l of [p.lines.bld, p.lines.def]) if (l.done) {
     const id = l.q[0], at = site(w, p, id, hq);
     if (at) place(w, p, id, at[0], at[1]); else { p.credits += Math.round(l.paid); l.q.shift(); l.done = false; l.t = l.paid = 0; b.plan = w.tick + 30 * TICKS; }
@@ -50,16 +56,19 @@ function build(w: World, p: Player, hq: Ent) {
     ];
     const next = list.find(([id, need]) => need && canBuild(w, p, id));
     if (next) { const d = DEFS[next[0]], use = Math.max(0, -(d.power ?? 0)); if (use && p.power - p.drain < use + 5 && canBuild(w, p, `${s}_power`)) order(w, p, `${s}_power`); else order(w, p, next[0]); }
-    else if (p.power - p.drain < 60 && canBuild(w, p, `${s}_power`)) order(w, p, `${s}_power`);
+    else if (p.power - p.drain < (save ? 215 : 60) && canBuild(w, p, `${s}_power`)) order(w, p, `${s}_power`);
   }
   if (!p.lines.def.q.length && have('factory') && min > 3 && p.credits > 700) {
-    const n = (id: string) => own.filter(e => e.t === id).length, wings = w.players.some(q => w.foes(p.id, q.id) && ((q.count.kestrel ?? 0) + (q.count.skyranger ?? 0) + (q.count.airship ?? 0) > 1)), big = s === 'c' ? 'c_tower' : 'd_coil', aa = s === 'c' ? 'c_sam' : 'd_flak', sup = s === 'c' ? 'c_lance' : 'd_silo';
+    const n = (id: string) => own.filter(e => e.t === id).length, wings = w.players.some(q => w.foes(p.id, q.id) && ((q.count.kestrel ?? 0) + (q.count.skyranger ?? 0) + (q.count.wasp ?? 0) + (q.count.vulture ?? 0) + (q.count.airship ?? 0) > 1)), big = s === 'c' ? 'c_tower' : 'd_coil', aa = s === 'c' ? 'c_sam' : 'd_flak', far = s === 'c' ? 'c_cannon' : 'd_mortar', sup = s === 'c' ? 'c_lance' : 'd_silo';
     const spare = p.power - p.drain;
-    if (w.setup.supers && p.lvl > 0 && have('lab') && !n(sup) && min > 13 && p.credits > 2500 && canBuild(w, p, sup)) { if (spare > 210) order(w, p, sup); }
+    if (save && p.credits > 2500) { if (spare > 210) order(w, p, sup); }
     else if (s === 'd' && w.setup.supers && p.lvl > 1 && have('lab') && !n('d_veil') && min > 11 && rich && spare > 210 && canBuild(w, p, 'd_veil')) order(w, p, 'd_veil');
+    else if (s === 'c' && p.lvl > 0 && have('lab') && n('c_shield') < (min > 16 ? 2 : 1) && spare > 110 && canBuild(w, p, 'c_shield')) order(w, p, 'c_shield');
+    else if (s === 'd' && n('d_bunker') < 1 && min > 6 && canBuild(w, p, 'd_bunker')) order(w, p, 'd_bunker');
     else if (n(`${s}_gun`) < clamp(min / 3 * L.guns, 1, 4)) order(w, p, `${s}_gun`);
     else if (n(aa) < (wings ? 2 + p.lvl : min > 9 ? 1 : 0) * L.guns && spare > 55) order(w, p, aa);
-    else if (n(big) < clamp((min - 4) / 2.6 * L.guns, 0, 7) && spare > 80 && canBuild(w, p, big)) order(w, p, big);
+    else if (n(far) < clamp((min - 9) / 5 * L.guns, 0, 2) && spare > 110 && canBuild(w, p, far)) order(w, p, far);
+    else if (n(big) < clamp((min - 4) / 2.6 * L.guns, 0, save ? 3 : min > 24 ? 2 : 6) && spare > 80 && canBuild(w, p, big)) order(w, p, big);
   }
 }
 /** A good free place for a building: near the middle, with lanes between the houses; guns stand towards the enemy. */
@@ -91,36 +100,36 @@ export function enemyBase(w: World, p: Player): [number, number] {
 
 // ---------------------------------------------------------------- training
 function train(w: World, p: Player, mine: Ent[], base: Ent[]) {
-  const L = LEVEL[p.lvl], s = p.side[0], b = p.brain!, haulers = mine.filter(e => isHauler(e.t)).length, want = Math.min(p.roles.refinery * 2, L.haulers), army = mine.filter(e => DEFS[e.t].gun && !isHauler(e.t));
+  const L = LEVEL[p.lvl], s = p.side[0], b = p.brain!, haulers = mine.filter(e => isHauler(e.t)).length, want = Math.min(p.roles.refinery * 2, L.haulers), army = mine.filter(fights), rest = saving(w, p) && army.length > L.max * 0.3 ? 2600 : 0;
   if (!p.lines.veh.q.length && p.roles.factory) {
     if (haulers < want && p.roles.refinery) order(w, p, `${s}_hauler`);
-    else if (army.length < L.max && p.credits > (p.lines.bld.q.length ? 900 : 350)) pick(w, p, 'veh');
+    else if (army.length < L.max && p.credits > Math.max(rest, p.lines.bld.q.length ? 900 : 350)) pick(w, p, 'veh');
   }
   if (!p.lines.inf.q.length && p.roles.barracks) {
     const oil = w.blds[0].find(e => (e.t === 'n_derrick' || e.t === 'n_clinic') && base[0] && dist(e.x, e.y, base[0].x, base[0].y) < 48);
     if (oil && p.lvl > 0 && b.eng < w.tick && !mine.some(e => e.t === 'engineer') && p.credits > 900 && p.roles.factory) { order(w, p, 'engineer'); b.eng = w.tick + 75 * TICKS; }
-    else if (army.length < L.max && mine.filter(e => DEFS[e.t].kind === 'inf').length < L.max * 0.55 && p.credits > (p.lines.bld.q.length ? 700 : 200)) pick(w, p, 'inf');
+    else if (army.length < L.max && mine.filter(e => DEFS[e.t].kind === 'inf').length < L.max * 0.55 && p.credits > Math.max(rest, p.lines.bld.q.length ? 700 : 200)) pick(w, p, 'inf');
   }
-  if (!p.lines.air.q.length && p.lvl > 0 && p.credits > 1800) order(w, p, 'kestrel');
-  if (!p.lines.sea.q.length && p.roles.yard && mine.filter(e => DEFS[e.t].kind === 'sea').length < 2 + p.lvl * 2 && p.credits > 1300) pick(w, p, 'sea');
+  if (!p.lines.air.q.length && p.lvl > 0 && p.credits > Math.max(rest, 1800)) order(w, p, 'kestrel');
+  if (!p.lines.sea.q.length && p.roles.yard && mine.filter(e => DEFS[e.t].kind === 'sea').length < 2 + p.lvl * 2 && p.credits > Math.max(rest, 1300)) pick(w, p, 'sea');
 }
 function pick(w: World, p: Player, kind: 'inf' | 'veh' | 'sea') {
-  const wings = w.players.some(q => w.foes(p.id, q.id) && (q.count.airship || (q.count.kestrel ?? 0) + (q.count.skyranger ?? 0) > 2));
-  const l = MIX[p.side].filter(([id]) => (DEFS[id].kind === kind || (kind === 'veh' && id === 'airship')) && canBuild(w, p, id) && p.credits > DEFS[id].cost * 0.4).map(([id, k]) => [id, k * (wings && (DEFS[id].gun?.air || DEFS[id].gun2?.air) ? 2.5 : 1)] as const);
+  const wings = w.players.some(q => w.foes(p.id, q.id) && ((q.count.airship ?? 0) * 3 + (q.count.kestrel ?? 0) + (q.count.skyranger ?? 0) + (q.count.wasp ?? 0) + (q.count.vulture ?? 0) > 2));
+  const l = MIX[p.side].filter(([id]) => (DEFS[id].kind === kind || (kind === 'veh' && DEFS[id].kind === 'air')) && (p.lvl > 1 || (id !== 'spy' && id !== 'psion' && id !== 'demo')) && canBuild(w, p, id) && p.credits > DEFS[id].cost * 0.4).map(([id, k]) => [id, k * (wings && (DEFS[id].gun?.air || DEFS[id].gun2?.air) ? 2.5 : 1)] as const);
   let r = w.rng.next() * l.reduce((a, q) => a + q[1], 0); for (const [id, k] of l) if ((r -= k) <= 0) { order(w, p, id); return; }
 }
 
 // ---------------------------------------------------------------- fighting
 function army(w: World, p: Player, mine: Ent[]) {
-  const b = p.brain!, L = LEVEL[p.lvl], hq = w.blds[p.id + 1][0]; if (!hq) { for (const e of mine) if (DEFS[e.t].gun && e.ord.k === 'guard') { const f = enemyBase(w, p); setOrder(w, e, { k: 'hunt', x: f[0], y: f[1] }); } return; }
-  const inSquad = new Set(b.squads.flatMap(s => s.ids)), free = mine.filter(e => DEFS[e.t].gun && !isHauler(e.t) && !inSquad.has(e.id) && !e.leave && DEFS[e.t].kind !== 'sea' && e.t !== 'kestrel');
+  const b = p.brain!, L = LEVEL[p.lvl], hq = w.blds[p.id + 1][0]; if (!hq) { for (const e of mine) if (fights(e) && e.ord.k === 'guard') { const f = enemyBase(w, p); setOrder(w, e, { k: 'hunt', x: f[0], y: f[1] }); } return; }
+  const inSquad = new Set(b.squads.flatMap(s => s.ids)), free = mine.filter(e => fights(e) && !e.lord && !inSquad.has(e.id) && !e.leave && DEFS[e.t].kind !== 'sea' && e.t !== 'kestrel');
   if (!b.gx || w.tick % (30 * TICKS) < 40) { const f = enemyBase(w, p), a = Math.atan2(f[1] - hq.y, f[0] - hq.x); let r = 11; while (r > 5 && !w.passable(hq, hq.x + Math.cos(a) * r, hq.y + Math.sin(a) * r)) r--; const c = w.paths.nearest(hq.x + Math.cos(a) * r, hq.y + Math.sin(a) * r, w.areaL, w.mainArea()); if (c >= 0) { b.gx = (c % w.n) + 0.5; b.gy = Math.floor(c / w.n) + 0.5; } }
   const call = w.tick - p.alarm.at < 9 * TICKS && dist(p.alarm.x, p.alarm.y, hq.x, hq.y) < 34;
   if (call) for (const e of free) { if (e.ord.k === 'guard' && !e.tgt && dist(e.x, e.y, p.alarm.x, p.alarm.y) > 5) setOrder(w, e, { k: 'hunt', x: p.alarm.x, y: p.alarm.y }); }
   else for (const e of free) if (e.ord.k === 'guard' && !e.tgt && dist(e.x, e.y, b.gx, b.gy) > 7 && e.still > 40) { const [q] = spread(w, [e], b.gx + (e.id % 7) - 3, b.gy + (e.id % 5) - 2); setOrder(w, e, { k: 'hunt', x: q[0], y: q[1] }); }
   // time to attack?
   const val = free.reduce((a, e) => a + worth(e), 0), need = L.worth + L.more * b.wave;
-  if (w.tick > b.at && (val > Math.min(need, 26000) || (w.tick > b.at + 1.6 * MIN && val > need * 0.5) || free.length >= L.max * 0.8)) {
+  if (w.tick > b.at && (val > Math.min(need, 26000) || (w.tick > b.at + (1.6 + Math.min(1.6, b.wave * 0.2)) * MIN && val > need * 0.5) || free.length >= L.max * 0.8)) {
     const team = free.filter(() => w.rng.chance(0.9)), foes = w.players.filter(q => w.foes(p.id, q.id) && !q.dead); if (!foes.length || !team.length) return;
     foes.sort((a, c) => away(w, a, hq) - away(w, c, hq)); const foe = foes[w.rng.chance(0.75) ? 0 : w.rng.int(foes.length)], goal = target(w, foe, hq.x, hq.y, b.wave); if (!goal) return;
     const s = w.paths.find(w.field.cell(b.gx, b.gy), w.paths.nearest(goal.x, goal.y, w.areaL, w.mainArea()), w.walk, w.toll, w.crowd, 0.3); let gx = b.gx, gy = b.gy;
@@ -165,6 +174,11 @@ function veil(w: World, p: Player, l: Ent[]) { if (!isReady(p, 'veil')) return; 
 function chores(w: World, p: Player, mine: Ent[], base: Ent[]) {
   for (const b of base) if (!b.fix && b.hp < b.max * 0.75 && p.credits > 250 && DEFS[b.t].tab !== undefined) b.fix = true;
   for (const e of mine) if (e.t === 'engineer' && e.ord.k === 'guard') { let best: Ent | null = null, bd = 60; for (const q of w.blds[0]) if ((q.t === 'n_derrick' || q.t === 'n_clinic') && canEnter(w, e, q)) { const d = dist(q.x, q.y, e.x, e.y); if (d < bd) { bd = d; best = q; } } if (best) setOrder(w, e, { k: 'enter', id: best.id }); }
+  // spies look for the richest door, soldiers fill the bunkers, stolen units go straight at their old friends
+  for (const e of mine) if (e.t === 'spy' && e.ord.k === 'guard' && !e.leave) { const l = w.players.filter(q => w.foes(p.id, q.id) && !q.dead).flatMap(q => w.blds[q.id + 1].filter(t => ['refinery', 'power', 'barracks', 'factory'].includes(DEFS[t.t].role ?? '') || DEFS[t.t].super)); if (l.length) setOrder(w, e, { k: 'enter', id: w.rng.pick(l).id }); }
+  for (const b of base) if (b.t === 'd_bunker' && !b.up && (b.cargo?.length ?? 0) < 3) { const e = mine.find(u => (u.t === 'trooper' || u.t === 'flaktrooper') && u.ord.k === 'guard' && !u.tgt && !p.brain!.squads.some(s => s.ids.includes(u.id)) && dist(u.x, u.y, b.x, b.y) < 24); if (e) setOrder(w, e, { k: 'enter', id: b.id }); }
+  for (const e of mine) if (e.lord && e.ord.k === 'guard' && !e.tgt && DEFS[e.t].gun) { const f = enemyBase(w, p); setOrder(w, e, { k: 'hunt', x: f[0], y: f[1] }); }
+  if (isReady(p, 'drop') && p.lvl > 0) { const l = w.players.filter(q => w.foes(p.id, q.id) && !q.dead).flatMap(q => w.blds[q.id + 1].filter(t => !isWall(t.t) && DEFS[t.t].side !== 'civil')); if (l.length) { let best = l[0], bs = 1e9; for (const t of l) { const g = l.filter(o => (DEFS[o.t].gun || DEFS[o.t].seats) && dist(o.x, o.y, t.x, t.y) < 9).length, s = g * 3 + w.rng.next() * 5 - (DEFS[t.t].role === 'refinery' ? 4 : 0); if (s < bs) { bs = s; best = t; } } launch(w, p, 'drop', best.x + 2, best.y + 3); } }
   // tired vehicles go to the depot
   const pad = base.find(b => DEFS[b.t].role === 'depot' && !b.up); if (pad && p.lvl > 0) for (const e of mine) if (DEFS[e.t].kind === 'veh' && e.hp < e.max * 0.45 && e.ord.k === 'guard' && !e.tgt) { setOrder(w, e, { k: 'enter', id: pad.id }); break; }
   for (const k of ['nuke', 'lance'] as const) if (isReady(p, k)) {

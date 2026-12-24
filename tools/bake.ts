@@ -11,7 +11,7 @@ const RAYS = 72, dirs: [number, number, number][] = [];
 for (let i = 0; i < RAYS; i++) { const u = (i + 0.5) / RAYS, a = i * 2.399963, r = Math.sqrt(u); dirs.push([Math.cos(a) * r, Math.sqrt(1 - u), Math.sin(a) * r]); }
 
 function bake(m: Model, far: number) {
-  const T: number[] = [], solid = (p: Model['parts'][0], i: number) => p.mat[i * 4] < 28; // all triangles of the model in its resting pose; leaves, grass and painted signs let the light through
+  const T: number[] = [], solid = (p: Model['parts'][0], i: number) => p.mat[i * 4] < 28 || (p.mat[i * 4] > 32 && p.mat[i * 4] < 37); // all triangles of the model in its resting pose; leaves, grass and painted signs let the light through
   for (const p of m.parts) for (const i of p.idx) if (solid(p, i)) T.push(p.pos[i * 3] + p.pivot[0], p.pos[i * 3 + 1] + p.pivot[1], p.pos[i * 3 + 2] + p.pivot[2]);
   const n = T.length / 9, ord = Array.from({ length: n }, (_, i) => i), cen = ord.map(i => [0, 1, 2].map(k => (T[i * 9 + k] + T[i * 9 + 3 + k] + T[i * 9 + 6 + k]) / 3));
   type Node = { b: number[]; l?: Node; r?: Node; a: number; e: number };

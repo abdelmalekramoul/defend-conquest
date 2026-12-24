@@ -6,7 +6,7 @@ import type { Ent } from '../sim/state.ts';
 import type { Hand } from '../render/marks.ts';
 import { model } from '../render/stock.ts';
 import { boxable, command, deployAll, intent, pickable, scatter, stop, type Act, type Cursor } from './commands.ts';
-import { CURSORS, SCROLL } from './cursors.ts';
+import { cursor, scroll } from './cursors.ts';
 import type { Match } from './match.ts';
 import { options } from './save.ts';
 
@@ -19,7 +19,7 @@ const tall = (t: string) => { let h = height.get(t); if (h === undefined) { h = 
 export class Control {
   hand: Hand = { sel: [], over: null, groups: new Map(), box: null, pings: [], lines: { t: 0, c: '#7dff8a', x: 0, y: 0, ids: [], to: 0 }, aim: null };
   mode: Mode = null; act: Act = { c: 'arrow', k: 'none' }; private m: Match; private el: HTMLElement; private x = 0; private y = 0; private wx = 0; private wy = 0; private inside = false; private onMap = false;
-  private left: { x: number; y: number; shift: boolean } | null = null; private right: { x: number; y: number; far: boolean } | null = null; private mid = false; private keys = new Set<string>(); private last = { t: 0, id: 0 }; private digit = { n: '', t: 0 }; private wall = ''; private look = ''; private off = new AbortController(); private quiet = 0;
+  private left: { x: number; y: number; shift: boolean; t: number } | null = null; private right: { x: number; y: number; far: boolean } | null = null; private mid = false; private keys = new Set<string>(); private last = { t: 0, id: 0 }; private digit = { n: '', t: 0 }; private wall = ''; private look = ''; private off = new AbortController(); private quiet = 0;
 
   constructor(m: Match, el: HTMLElement) {
     this.m = m; this.el = el; const o = { signal: this.off.signal };
@@ -49,16 +49,16 @@ export class Control {
   // ---------------------------------------------------------------- mouse
   private press(e: PointerEvent) {
     this.place(e); this.m.sound.wake(); if (!this.live) return; (document.activeElement as HTMLElement | null)?.blur?.();
-    if (e.button === 0) this.left = { x: this.x, y: this.y, shift: e.shiftKey }; if (e.button === 1) { this.mid = true; e.preventDefault(); } if (e.button === 2) this.right = { x: this.x, y: this.y, far: false };
+    if (e.button === 0) this.left = { x: this.x, y: this.y, shift: e.shiftKey, t: performance.now() }; if (e.button === 1) { this.mid = true; e.preventDefault(); } if (e.button === 2) this.right = { x: this.x, y: this.y, far: false };
   }
   private release(e: PointerEvent) {
     if (e.button === 1) this.mid = false;
-    if (e.button === 0 && this.left) { const box = this.hand.box, l = this.left; this.left = null; this.hand.box = null; if (!this.live) return; this.place(e); if (box && !this.mode) this.catch(box, e.shiftKey || l.shift); else this.click(e); }
+    if (e.button === 0 && this.left) { const box = this.hand.box, l = this.left; this.left = null; this.hand.box = null; if (!this.live) return; this.place(e); const far = Math.max(Math.abs(this.x - l.x), Math.abs(this.y - l.y)), slip = far < 12 || (far < 45 && performance.now() - l.t < 170); if (box && !this.mode && !slip) this.catch(box, e.shiftKey || l.shift); else { if (slip) { this.x = l.x; this.y = l.y; } this.click(e); } } // a quick click with a moving hand is a click, not a box
     if (e.button === 2 && this.right) { const far = this.right.far; this.right = null; if (far || !this.live) return; if (this.mode) this.cancel(); else if (options.right && this.sel.length) this.order(e); else this.select([]); }
   }
   private catch(b: [number, number, number, number], add: boolean) {
     const { w, view } = this.m, s = view.stage, [x0, x1] = [Math.min(b[0], b[2]), Math.max(b[0], b[2])], [y0, y1] = [Math.min(b[1], b[3]), Math.max(b[1], b[3])], hit = w.units[this.me + 1].filter(e => { if (!boxable(e, this.me)) return false; const x = s.px(e.x, e.y), y = s.py(e.x, e.y, w.field.z(e.x, e.y) + e.z + 0.2); return x > x0 - 4 && x < x1 + 4 && y > y0 - 4 && y < y1 + 4; }), army = hit.filter(e => DEFS[e.t].gun && e.st === undefined);
-    const l = army.length ? army : hit; if (l.length || !add) this.select(l, add);
+    const l = army.length ? army : hit; if (l.length) this.select(l, add); // an empty box changes nothing
   }
   private at(): [number, number] { return this.m.view.stage.ground(this.x, this.y); }
   private click(e: PointerEvent) {
@@ -113,7 +113,7 @@ export class Control {
       case 'h': { const b = w.blds[this.me + 1].find(q => DEFS[q.t].role === 'hq') ?? w.units[this.me + 1].find(q => q.t.endsWith('_mhq')) ?? w.blds[this.me + 1][0]; if (b) { s.look(b.x, b.y); this.select([b], false, false); } break; }
       case ' ': e.preventDefault(); if (m.spot) s.look(m.spot[0], m.spot[1]); break;
       case 'q': m.tab('bld'); break; case 'w': m.tab('def'); break; case 'e': m.tab('inf'); break; case 'r': m.tab('veh'); break;
-      case 'k': this.toggle('fix'); break; case 'l': this.toggle('sell'); break; case '+': case '=': s.zoomBy(1.15); break; case '-': s.zoomBy(1 / 1.15); break; case 'Home': s.zoomBy(s.near / s.zoom); break; case 'm': m.sound.toggle(); break; default: return;
+      case 'k': this.toggle('fix'); break; case 'l': this.toggle('sell'); break; case '+': case '=': s.zoomBy(1.15); break; case '-': s.zoomBy(1 / 1.15); break; case 'Home': s.zoomBy(s.near / s.zoom); break; case 'm': m.sound.toggle(); break; case 'PageUp': e.preventDefault(); m.pace(1); break; case 'PageDown': e.preventDefault(); m.pace(-1); break; default: return;
     }
   }
 
@@ -130,6 +130,6 @@ export class Control {
     if (this.wall && !md) { const l = p.lines[lineOf(DEFS[this.wall])]; if (l.q[0] !== this.wall) this.wall = ''; else if (l.done) this.mode = { k: 'place', id: this.wall }; }
     if (md?.k === 'place') { const d = DEFS[md.id], l = p.lines[lineOf(d)]; if (l.q[0] !== md.id || !l.done || !isBuilding(md.id)) this.cancel(); else { const cx = Math.round(x - d.w! / 2), cy = Math.round(y - d.h! / 2); view.plan = onMap ? { t: md.id, cx, cy, ok: canPlace(w, this.me, md.id, cx, cy) } : null; } }
     else { view.plan = null; if (md?.k === 'sell') c = t && t.o === this.me && t.cx !== undefined && DEFS[t.t].side !== 'civil' ? 'sell' : 'no'; else if (md?.k === 'fix') c = t && t.o === this.me && t.cx !== undefined && t.hp < t.max ? 'repair' : 'no'; else if (md?.k === 'hunt') c = 'hunt'; else if (md?.k === 'power') { c = 'target'; if (onMap) hand.aim = { k: md.p, x, y }; } else { this.act = intent(w, this.me, this.sel, t, x, y, { ctrl: k.has('Control') }); c = options.right && this.act.k === 'select' ? 'select' : this.act.c; } }
-    const look = hand.box ? CURSORS.arrow : way >= 0 || (dx || dy) && this.right ? SCROLL[(way + 8) % 8] : CURSORS[c]; if (look !== this.look) { this.look = look; this.el.style.cursor = look; }
+    const look = hand.box ? cursor('arrow') : way >= 0 || (dx || dy) && this.right ? scroll((way + 8) % 8) : cursor(c); if (look !== this.look) { this.look = look; this.el.style.cursor = look; }
   }
 }

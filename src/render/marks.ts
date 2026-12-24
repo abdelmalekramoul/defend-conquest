@@ -2,6 +2,7 @@ import { clamp, lerp } from '../core/math.ts';
 import { DEFS, isHauler, isWall } from '../data/rules.ts';
 import { SEA } from '../sim/field.ts';
 import { cellFree, nearBase } from '../sim/base.ts';
+import { room } from '../sim/units.ts';
 import { POWER_SIZE } from '../sim/powers.ts';
 import type { Ent } from '../sim/state.ts';
 import type { World } from '../sim/world.ts';
@@ -46,7 +47,7 @@ export class Marks {
       if (sel || over) {
         if (sel) { c.strokeStyle = e.o === me ? 'rgba(235,255,235,.95)' : '#ff8a70'; c.lineWidth = 1.5; const q = r * 1.1, e2 = r * 0.35, lo = y + r * 0.42, hi = top + 7; c.beginPath(); for (const a of [-1, 1]) for (const [yy, dd] of [[lo, -1], [hi, 1]]) { c.moveTo(x + a * q, yy + dd * e2); c.lineTo(x + a * q, yy); c.lineTo(x + a * (q - e2), yy); } c.stroke(); }
         this.bar(x, top, clamp(r * 2.1, 18, 60), e.hp / e.max, d.kind === 'inf' ? 5 : 8); let py = top - 6;
-        if (e.cargo && (d.seats ?? 0) > 0 && e.o === me) { this.pips(x, py, d.seats!, e.cargo.length, '#7dff8a'); py -= 6; } if (isHauler(e.t) && e.bales !== undefined && e.o === me) this.pips(x, py, 5, Math.round((e.bales / 28) * 5), '#ffd23c');
+        if (e.cargo && (d.seats ?? 0) > 0 && e.o === me) { this.pips(x, py, d.seats!, d.seats! - room(e), '#7dff8a'); py -= 6; } if (isHauler(e.t) && e.bales !== undefined && e.o === me) this.pips(x, py, 5, Math.round((e.bales / 28) * 5), '#ffd23c');
         if (e.t === 'kestrel' && e.o === me) this.pips(x, py, 2, e.ammo ?? 0, '#7ac8ff');
       }
       if (e.vet) { c.strokeStyle = '#000'; c.fillStyle = '#ffd23c'; c.lineWidth = 2.5; for (let i = 0; i < e.vet; i++) { const a = x + r * 0.75, q = y + r * 0.3 - i * 5; c.beginPath(); c.moveTo(a - 5, q); c.lineTo(a, q - 4); c.lineTo(a + 5, q); c.lineTo(a + 5, q + 2.5); c.lineTo(a, q - 1.5); c.lineTo(a - 5, q + 2.5); c.closePath(); c.stroke(); c.fill(); } }

@@ -12,7 +12,7 @@ export interface Sheet { url: string; at: Record<string, [number, number]>; cols
 
 /** Takes all the photos in the colour of the player, on the canvas of the game before the match is drawn there. */
 export async function photos(stage: Stage, color: number): Promise<Sheet> {
-  const ids = [...LIST.filter(d => d.tab || d.role === 'hq').map(d => d.id), 'f_nuke'], rows = Math.ceil(ids.length / COLS), r = stage.r, w0 = stage.w, h0 = stage.h, p0 = r.getPixelRatio(), fog = shared.uFogK.value.clone(), snow = shared.uSnow.value, at: Sheet['at'] = {};
+  const ids = [...LIST.filter(d => d.tab || d.role === 'hq').map(d => d.id), 'f_nuke', 'f_para'], rows = Math.ceil(ids.length / COLS), r = stage.r, w0 = stage.w, h0 = stage.h, p0 = r.getPixelRatio(), fog = shared.uFogK.value.clone(), snow = shared.uSnow.value, at: Sheet['at'] = {};
   const s = new THREE.Scene(), herd = new Herd(), sky0 = WEATHER.green, sun = new THREE.DirectionalLight(sky0.sun, sky0.power), team = new THREE.Color(COLORS[color].hex).multiplyScalar(0.82), cam = new THREE.PerspectiveCamera(24, W / H, 0.1, 100); shared.uFogK.value.set(0, 0); shared.uSnow.value = 0;
   s.environment = stage.scene.environment; s.environmentIntensity = 1.15; sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.015; s.add(sun, sun.target, herd.group);
   // gravel that disappears in the haze behind the model
@@ -31,7 +31,7 @@ fogs.color.set(haze[side]); fogs.near = L * 0.95; fogs.far = L * 1.75; s.backgro
   r.setScissorTest(false); r.setPixelRatio(p0); stage.resize(w0, h0); r.setViewport(0, 0, w0, h0); shared.uFogK.value.copy(fog); shared.uSnow.value = snow; herd.dispose(); floor.geometry.dispose(); mat.dispose(); sun.shadow.map?.dispose();
   const b = await new Promise<Blob | null>(ok => q.toBlob(ok, 'image/jpeg', 0.9)); return { url: b ? URL.createObjectURL(b) : '', at, cols: COLS, rows };
 }
-export const POWER_PICTURE: Record<PowerId, string> = { nuke: 'f_nuke', lance: 'c_lance', gate: 'c_gate', veil: 'd_veil' };
+export const POWER_PICTURE: Record<PowerId, string> = { nuke: 'f_nuke', lance: 'c_lance', gate: 'c_gate', veil: 'd_veil', drop: 'f_para' };
 
 /** Picture for the extension: a tank in front of its colours. */
 export function badge(stage: Stage): string {

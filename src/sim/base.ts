@@ -7,6 +7,8 @@ import { gapTo, queued, type World } from './world.ts';
 
 /** Where the jets stand on an airbase. */
 export const JET_PADS = [[1.55, 0.8], [3.2, 0.8], [1.55, 2.2], [3.2, 2.2]] as const;
+/** Damage that a full energy dome can take. */
+export const SHIELD = 1100;
 export const BALE = { c_hauler: 28, d_hauler: 38 } as Record<string, number>;
 
 // ---------------------------------------------------------------- what can be built
@@ -32,7 +34,7 @@ export function order(w: World, p: Player, id: string, n = 1): boolean {
   for (let i = 0; i < n; i++) {
     if (l.q[0] === id && l.hold) { l.hold = false; return true; }
     if (!canBuild(w, p, id)) break;
-    if (d.kind === 'bld') { if (l.q.length) break; } else if (l.q.length >= 30) break;
+    if (l.q.length >= (d.kind === 'bld' ? 6 : 30)) break;
     l.q.push(id); ok = true;
   }
   if (ok && l.q.length <= n) w.say(p.id, d.kind === 'bld' ? 'Building' : 'Training', undefined, undefined, undefined, 1);
@@ -49,7 +51,7 @@ export function cancel(w: World, p: Player, id: string, all = false) {
 const reset = (l: Line) => { l.t = 0; l.paid = 0; l.hold = false; l.done = false; };
 
 export function runLines(w: World, p: Player) {
-  const watt = w.watt(p), ai = p.brain ? [0.7, 0.95, 1.15, 1.45][p.lvl] : 1;
+  const watt = w.watt(p), ai = (p.brain ? [0.7, 0.95, 1.15, 1.45][p.lvl] : 1) * (w.setup.rush ?? 1);
   for (const k of ['bld', 'def', 'inf', 'veh', 'air', 'sea'] as LineId[]) {
     const l = p.lines[k]; if (!l.q.length || l.hold || l.done) continue;
     const d = DEFS[l.q[0]], from = makers(w, p, d);
@@ -69,7 +71,7 @@ function deliver(w: World, p: Player, d: Def, from: Ent[]): boolean {
   }
   if (d.kind === 'sea') { const c = w.paths.nearest(b.x + 2.6, b.y + 2.6, w.areaS, w.mainS); if (c < 0) return false; e = w.spawn(d.id, p.id, (c % w.n) + 0.5, Math.floor(c / w.n) + 0.5, Math.PI / 4); e.hx = e.x; e.hy = e.y; if (b.rally) setOrder(w, e, { k: 'move', x: b.rally[0], y: b.rally[1] }); return true; }
   const door = d.kind === 'inf' ? [b.cx! + 1.5, b.cy! + 1.6, b.cy! + 2.5] : [b.cx! + 2, b.cy! + 1.9, b.cy! + 4.5];
-  e = w.spawn(d.id, p.id, door[0], door[1], Math.PI / 2); e.leave = [door[0], door[2]]; if (d.fly) { e.z = e.pz = 0.05; } b.door = 46;
+  e = w.spawn(d.id, p.id, door[0], door[1], Math.PI / 2); if (d.kind === 'inf' ? p.elite?.inf : p.elite?.veh) e.vet = 1; e.leave = [door[0], door[2]]; if (d.fly) { e.z = e.pz = 0.05; } b.door = 46;
   const r = b.rally ?? [door[0] + (e.id % 3 - 1) * 1.2, door[2] + 1.6 + (e.id % 2)], [q] = spread(w, [e], r[0], r[1]);
   if (isHauler(d.id)) e.ord = { k: 'mine' }; else { e.ord = { k: 'move', x: q[0], y: q[1] }; go(w, e, q[0], q[1]); }
   return true;
@@ -107,7 +109,7 @@ export function place(w: World, p: Player, id: string, cx: number, cy: number): 
   }
   const b = put(cx, cy); w.ev.push({ k: 'fx', f: 'build', x: b.x, y: b.y, n: Math.max(d.w!, d.h!) });
   l.q.shift(); reset(l);
-  if (isWall(id) && p.human && canBuild(w, p, id)) l.q.push(id);
+  if (isWall(id) && p.human && !l.q.length && canBuild(w, p, id)) l.q.push(id);
   return true;
 }
 export function sell(w: World, b: Ent) { if (b.up || b.sell || DEFS[b.t].side === 'civil') return; b.sell = 26; b.fix = false; w.ev.push({ k: 'fx', f: 'sell', x: b.x, y: b.y }); }
@@ -119,6 +121,19 @@ export function capture(w: World, b: Ent, o: number) {
   if (b.t === 'n_derrick' && !b.charged) { b.charged = 1; w.players[o].credits += 1000; w.ev.push({ k: 'fx', f: 'cash', x: b.x, y: b.y, n: 1000, o }); }
 }
 
+/** What an infiltrator does inside an enemy building. */
+export function infiltrate(w: World, b: Ent, o: number) {
+  const p = w.players[b.o], q = w.players[o], d = DEFS[b.t]; let what = 'We see their whole base now';
+  if (d.role === 'refinery') { const n = Math.round(Math.min(p.credits * 0.5, 6000)); p.credits -= n; q.credits += n; w.ev.push({ k: 'fx', f: 'cash', x: b.x, y: b.y, n, o }); what = `We stole ${n} credits`; }
+  else if ((d.power ?? 0) > 0) { p.dark = w.tick + 45 * TICKS; what = 'Their power is out for 45 seconds'; }
+  else if (d.super) { p.sw[d.super] = 0; what = 'Their superweapon starts from zero'; }
+  else if (d.role === 'barracks') { q.elite = { ...q.elite, inf: true }; what = 'Our new soldiers start as veterans'; }
+  else if (d.role === 'factory' || d.role === 'yard' || d.role === 'lab') { q.elite = { ...q.elite, veh: true }; what = 'Our new vehicles start as veterans'; }
+  else if (d.role === 'radar' && p.human && !w.setup.open) { p.seen.fill(0); w.reveal(); what = 'Their maps are gone'; }
+  for (const l of w.blds[b.o + 1]) w.look(q, l.x, l.y, 4);
+  w.say(b.o, 'Building infiltrated', b.x, b.y); w.say(o, 'Infiltration successful', b.x, b.y, what); w.ev.push({ k: 'fx', f: 'capture', x: b.x, y: b.y, o });
+}
+
 // ---------------------------------------------------------------- buildings at work
 export function tickBuilding(w: World, b: Ent) {
   const d = DEFS[b.t], p = b.o >= 0 ? w.players[b.o] : null;
@@ -126,6 +141,8 @@ export function tickBuilding(w: World, b: Ent) {
   if (b.sell) { if (--b.sell === 0) { if (p) { const back = Math.round(d.cost * 0.5 * (0.5 + 0.5 * b.hp / b.max)); p.credits += back; w.ev.push({ k: 'fx', f: 'cash', x: b.x, y: b.y, n: back, o: b.o }); if (d.cost >= 800) for (let i = 0; i < Math.min(3, d.cost / 1000); i++) w.spawn(p.side === 'coalition' ? 'ranger' : 'trooper', b.o, b.x + i * 0.4 - 0.4, b.y); } w.drop(b); } return; }
   if (b.cool > 0) b.cool--; if (b.veil) b.veil--; if (b.door) b.door--; if (b.busy) b.busy--;
   if (!p) return;
+  if (b.fade) { if (w.tick - b.fadeAt! > 9) b.fade = 0; else return; }
+  if (d.shield) { if (b.wait) { if (--b.wait === 0) b.charged = SHIELD * 0.35; } else if (w.powered(p)) b.charged = Math.min(SHIELD, (b.charged ?? 0) + 1.6); }
   if (b.fix && w.tick % 6 === 0) { const c = Math.max(1, d.cost * 0.2 * 0.012); if (b.hp >= b.max) b.fix = false; else if (p.credits >= c) { p.credits -= c; b.hp = Math.min(b.max, b.hp + b.max * 0.012); } }
   if (d.gun || (d.seats && b.cargo?.length)) {
     if (b.t === 'd_coil' && w.tick % 10 === b.id % 10) { b.charged = 0; w.near(b.x, b.y, 1.8, u => { if (u.t === 'shock' && u.o === b.o) b.charged = (b.charged ?? 0) + 1; }); }
@@ -144,6 +161,7 @@ function ready(w: World, p: Player, b: Ent, d: Def) {
   w.census();
   if (d.role === 'refinery') { const h = w.spawn(p.side === 'coalition' ? 'c_hauler' : 'd_hauler', p.id, b.cx! + 3.5, b.cy! + 1.5, 0); h.ord = { k: 'mine' }; }
   if (d.super) { p.sw[d.super] = p.sw[d.super] ?? 0; for (const q of w.players) if (q.human) w.say(q.id, q === p ? 'New superweapon' : 'Warning, enemy superweapon', q === p ? b.x : undefined, b.y, d.name); }
+  if (d.aid) p.sw[d.aid] ??= 0;
   if (d.id === 'c_uplink') w.say(p.id, 'Satellite online');
 }
 
@@ -166,10 +184,10 @@ export function haul(w: World, e: Ent, d: Def) {
     }
     case 1: {
       e.v = 0; if (e.ord.k === 'mine') { e.ord.x = undefined; e.ord.y = undefined; }
-      if (w.tick % 5 !== e.id % 5) return;
+      if (w.tick % 4 !== e.id % 4) return;
       if ((e.bales ?? 0) >= full) { e.st = 2; halt(e); return; }
       if (!f.ore[c]) { e.st = 0; halt(e); return; }
-      f.ore[c]--; e.bales = (e.bales ?? 0) + 1; e.load = (e.load ?? 0) + (f.gem[c] ? 50 : 25); if (w.tick % 10 < 5) w.ev.push({ k: 'fx', f: 'dig', x: e.x, y: e.y }); return;
+      f.ore[c]--; e.bales = (e.bales ?? 0) + 1; e.load = (e.load ?? 0) + (f.gem[c] ? 50 : 25); if (w.tick % 8 < 4) w.ev.push({ k: 'fx', f: 'dig', x: e.x, y: e.y }); return;
     }
     case 2: {
       let best: Ent | null = null, bs = 1e9; if (e.ord.k === 'mine' && (w.tick % 20 === e.id % 20 || !e.home)) { for (const b of w.blds[e.o + 1]) if (DEFS[b.t].role === 'refinery' && !b.up && !b.sell) { const q = dist(b.x, b.y, e.x, e.y) + (b.dock && b.dock !== e.id ? 9 : 0) + (b.id === e.home ? -3 : 0); if (q < bs) { bs = q; best = b; } } e.home = best?.id ?? 0; }
@@ -188,7 +206,7 @@ export function haul(w: World, e: Ent, d: Def) {
     }
     default: {
       const r = w.byId.get(e.home!); if (!r || r.gone || !(e.bales! > 0)) { e.bales = 0; e.load = 0; e.st = 0; halt(e); if (r) r.dock = 0; return; }
-      e.v = 0; if (w.tick % 2) return;
+      e.v = 0; if (w.tick % 3 === 0) return;
       const p = w.players[e.o], part = e.load! / e.bales!, gain = part * (p.count.c_purifier ? 1.25 : 1) * (p.brain ? [0.8, 1, 1.3, 1.8][p.lvl] : 1);
       e.bales!--; e.load! -= part; p.credits += gain; p.stats.ore += gain; r.busy = 14; if (w.tick % 8 === 0) w.ev.push({ k: 'fx', f: 'dump', x: r.cx! + 2.4, y: r.cy! + 1.5, o: e.o });
     }

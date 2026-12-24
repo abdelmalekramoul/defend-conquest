@@ -1,16 +1,24 @@
-import { DEFS, TICKS, isHauler, isWall, type Def } from '../data/rules.ts';
+import { DEFS, TICKS, bulk, isHauler, isWall, type Def } from '../data/rules.ts';
 import { clamp, dist, turnTo, wrap } from '../core/math.ts';
 import type { Ent, Order } from './state.ts';
 import { acquire, aim, fire, flying, groundGun, reach, visible, weaponFor } from './fight.ts';
-import { capture, haul, JET_PADS } from './base.ts';
+import { capture, haul, infiltrate, JET_PADS } from './base.ts';
 import { gapTo, type World } from './world.ts';
 
 // ---------------------------------------------------------------- finding the way
 /** Sends a unit somewhere. The way itself is worked out a little later, when it is its turn. */
 export function go(w: World, e: Ent, x: number, y: number) {
-  e.gx = x; e.gy = y; e.stuck = 0;
+  e.gx = x; e.gy = y; e.stuck = 0; e.near = undefined;
   if (DEFS[e.t].fly) { e.path = [x, y]; e.pi = 0; return; }
+  if (e.t === 'phaser' && leap(w, e, x, y)) return;
   if (!e.ask) { e.ask = true; if (e.o >= 0 && w.players[e.o].human) w.asks.unshift(e.id); else w.asks.push(e.id); }
+}
+/** Phase troopers do not walk: they are there at once, but need a moment to become solid again. */
+function leap(w: World, e: Ent, x: number, y: number): boolean {
+  const far = dist(e.x, e.y, x, y); if (e.leave || far < 2.4 || (e.wait ?? 0) > 0 || (far > 11 && w.players[e.o]?.brain)) return false;
+  const X = clamp(x, 0.5, w.n - 0.5), Y = clamp(y, 0.5, w.n - 0.5), c = w.paths.nearest(X, Y, w.areaL, w.areaL[w.field.cell(X, Y)] || w.mainArea(), w.crowd); if (c < 0) return false;
+  w.ev.push({ k: 'fx', f: 'phase', x: e.x, y: e.y }); if (w.field.cell(X, Y) === c) { e.x = X; e.y = Y; } else { e.x = (c % w.n) + 0.5; e.y = Math.floor(c / w.n) + 0.5; }
+  e.px = e.x; e.py = e.y; e.wait = Math.round(Math.min(60, 8 + far * 1.7)); halt(e); e.v = 0; w.ev.push({ k: 'fx', f: 'phase', x: e.x, y: e.y }); return true;
 }
 export function halt(e: Ent) { e.path = []; e.pi = 0; e.gx = e.x; e.gy = e.y; e.ask = false; }
 const moving = (e: Ent) => e.ask || e.pi < e.path.length;
@@ -20,7 +28,7 @@ export function solvePaths(w: World) {
   while (w.asks.length && w.paths.spent < 11000) { const e = w.byId.get(w.asks.shift()!); if (e?.ask) { e.ask = false; e.asked = w.tick; route(w, e); } }
 }
 function route(w: World, e: Ent) {
-  const ship = DEFS[e.t].kind === 'sea', pass = ship ? w.sail : w.walk, area = ship ? w.areaS : w.areaL, n = w.n;
+  const [pass, area] = w.realm(DEFS[e.t]), n = w.n;
   let s = w.field.cell(e.x, e.y), id = area[s];
   if (!id) { for (let r = 1; r < 6 && !id; r++) for (let j = -r; j <= r && !id; j++) for (let i = -r; i <= r; i++) { const c = s + j * n + i; if (area[c]) { id = area[c]; s = c; break; } } if (!id) return; }
   const X = clamp(e.gx, 0.5, n - 0.5), Y = clamp(e.gy, 0.5, n - 0.5); let t = w.field.cell(X, Y); const same = area[t] === id;
@@ -36,7 +44,7 @@ export function spread(w: World, list: Ent[], x: number, y: number): [number, nu
   for (const { e, i } of order) {
     const d = DEFS[e.t];
     if (d.fly) { const r = Math.sqrt(air) * (d.r! > 0.8 ? 1.9 : 0.8), a = air++ * 2.4; out[i] = [x + Math.cos(a) * r, y + Math.sin(a) * r]; continue; }
-    const area = d.kind === 'sea' ? w.areaS : w.areaL, id = area[w.field.cell(e.x, e.y)] || w.mainArea(), small = d.kind === 'inf', gap = d.r! > 0.4 ? 1 : 0;
+    const area = w.realm(d)[1], id = area[w.field.cell(e.x, e.y)] || (d.hover ? w.mainG : d.kind === 'sea' ? w.mainS : w.mainArea()), small = d.kind === 'inf', gap = d.r! > 0.4 ? 1 : 0;
     let done = false;
     const c0 = area[w.field.cell(clamp(x, 0, n - 1), clamp(y, 0, n - 1))] === id ? w.field.cell(x, y) : w.paths.nearest(x, y, area, id), X = c0 % n, Y = Math.floor(c0 / n);
     for (let r = 0; r < 14 && !done; r++) {
@@ -60,20 +68,19 @@ export function spread(w: World, list: Ent[], x: number, y: number): [number, nu
 export function drive(w: World, e: Ent, d: Def): boolean {
   if (e.pi >= e.path.length) { e.v = 0; return !e.ask; }
   const tx = e.path[e.pi], ty = e.path[e.pi + 1], dx = tx - e.x, dy = ty - e.y, dd = Math.sqrt(dx * dx + dy * dy), last = e.pi + 2 >= e.path.length, top = (d.speed! / TICKS) * (e.vet ? 1.15 : 1) * (e.drone ? 0.6 : 1);
-  if (last ? dd < Math.max(0.07, e.v * 0.8) : dd < 0.42) { e.pi += 2; if (last) { e.v = 0; return true; } return false; }
+  if (last ? dd < Math.max(0.07, e.v * 0.8) : dd < 0.42) { e.pi += 2; e.near = undefined; if (last) { e.v = 0; return true; } return false; }
   const want = Math.atan2(dy, dx), turn = d.turn! / TICKS, soft = d.kind === 'inf'; e.a = turnTo(e.a, want, turn);
   const off = Math.abs(wrap(want - e.a)); let goal = soft ? top : off > 0.9 ? (d.kind === 'sea' || d.kind === 'air' ? top * 0.35 : 0) : top * Math.cos(off);
   if (last && !soft) goal = Math.min(goal, 0.02 + dd * 0.22);
+  // pushed back or around in circles by others: not closer to the corner of the way than a moment ago. A corner that is near then counts as reached
+  if ((w.tick + e.id) % 16 === 0) { const was = e.near; e.near = dd; if (was !== undefined && goal > top * 0.5 && dd > was - top * 4) { if (!last && dd < 1.5) { e.pi += 2; e.near = undefined; return false; } e.stuck += 12; } }
   const push = d.kind === 'air' || d.kind === 'sea' ? 0.05 : 0.14; e.v += clamp(goal - e.v, -top * 0.3, top * push + (soft ? top : 0));
   const ox = e.x, oy = e.y, m = soft ? want : e.a; w.shift(e, Math.cos(m) * e.v, Math.sin(m) * e.v);
   // when the way is blocked look for another one, and near the goal be happy with what there is
-  if (!d.fly) {
-    const went = dist(ox, oy, e.px, e.py) + dist(e.x, e.y, ox, oy);
-    if (goal > 0 && went < top * 0.3) e.stuck++; else if (e.stuck > 0 && went > top * 0.7) e.stuck -= 0.5;
-    const rest = dist(e.x, e.y, e.gx, e.gy);
-    if (e.stuck > 14 && rest < 1.7) { halt(e); e.v = 0; return true; }
-    if (e.stuck > 24) { if (e.stuck > 90) { halt(e); e.v = 0; return true; } if (w.tick - e.asked > 26) { const s = e.stuck; go(w, e, e.gx, e.gy); e.stuck = s + 6; } }
-  }
+  const went = dist(e.x, e.y, ox, oy);
+  if (goal > 0 && went < top * 0.3) e.stuck++; else if (e.stuck > 0 && went > top * 0.7) e.stuck -= 0.5;
+  if (e.stuck > 14 && dist(e.x, e.y, e.gx, e.gy) < (d.fly ? 4 : 1.7)) { halt(e); e.v = 0; return true; }
+  if (e.stuck > 24 && !d.fly) { if (e.stuck > 90) { halt(e); e.v = 0; return true; } if (w.tick - e.asked > 26) { const s = e.stuck; go(w, e, e.gx, e.gy); e.stuck = s + 6; } }
   return false;
 }
 
@@ -106,6 +113,7 @@ function engage(w: World, e: Ent, d: Def, t: Ent, leash: number): boolean {
   if (dist(t.x, t.y, e.hx, e.hy) > leash) return false;
   if (d.turret) aim(e, d, t.x, t.y);
   if (dd < min) { if (!moving(e)) { const a = Math.atan2(e.y - t.y, e.x - t.x); go(w, e, e.x + Math.cos(a) * (min + 1.5 - dd), e.y + Math.sin(a) * (min + 1.5 - dd)); } }
+  else if (e.t === 'phaser' && !moving(e) && dd > 2) { const a = Math.atan2(e.y - t.y, e.x - t.x), s = r * 0.7 + (t.cx !== undefined ? DEFS[t.t].w! / 2 : 0); go(w, e, t.x + Math.cos(a) * s, t.y + Math.sin(a) * s); }
   else if (!moving(e) || (dist(e.gx, e.gy, t.x, t.y) > (t.cx !== undefined ? 3 : 1.6) && w.tick - e.asked > 12)) go(w, e, t.x, t.y);
   drive(w, e, d); return true;
 }
@@ -119,6 +127,8 @@ function snipe(w: World, e: Ent, d: Def) {
 
 export function tickUnit(w: World, e: Ent) {
   const d = DEFS[e.t], o = e.ord;
+  if (e.chute) { e.z = Math.max(0, e.z - 0.05); if (!e.z) { e.chute = false; e.hx = e.x; e.hy = e.y; } return; }
+  if (e.fade) { if (w.tick - e.fadeAt! > 9) e.fade = 0; else { e.v = 0; return; } }
   if (e.veil) e.veil--; if (e.cool > 0) e.cool--; if (e.cool2 > 0) e.cool2--;
   if (e.hp < e.max && w.tick % 20 === e.id % 20) { let h = (d.heals ?? 0) + (e.vet === 2 ? e.max * 0.01 : 0); if (d.heals && d.kind === 'veh' && e.hp > e.max / 2) h = e.vet === 2 ? h : 0; if (d.kind === 'inf' && e.o >= 0 && w.players[e.o].count.n_clinic) h += 3; e.hp = Math.min(e.max, e.hp + h); }
   if (e.prey) { ride(w, e); return; }
@@ -130,10 +140,12 @@ export function tickUnit(w: World, e: Ent) {
     if (dd < 0.08) { e.leave = undefined; e.v = 0; } else { e.x += (x - e.x) / dd * s; e.y += (y - e.y) / dd * s; } return;
   }
   // hidden: a Phantom that stands still, a submarine that keeps quiet
-  if (d.id === 'phantom' || d.id === 'sub') {
-    e.hide = w.tick - e.shotAt > 50 && w.tick - e.hitAt > 40 && (d.id === 'sub' || e.still > 24);
-    if (e.hide && w.tick % 10 === e.id % 10) for (const q of w.players) if (w.foes(q.id, e.o)) for (const u of w.units[q.id + 1]) if (dist(u.x, u.y, e.x, e.y) < (u.t === 'destroyer' && d.id === 'sub' ? 7 : u.t === 'hound' ? 5 : 2.4)) { e.spotted = w.tick; break; }
+  if (d.id === 'phantom' || d.id === 'sub' || d.id === 'spy') {
+    e.hide = w.tick - e.shotAt > 50 && w.tick - e.hitAt > 40 && (d.id !== 'phantom' || e.still > 24);
+    if (e.hide && w.tick % 10 === e.id % 10) for (const q of w.players) if (w.foes(q.id, e.o)) for (const u of w.units[q.id + 1]) if (dist(u.x, u.y, e.x, e.y) < (u.t === 'destroyer' && d.id === 'sub' ? 7 : u.t === 'hound' ? 5 : d.id === 'spy' ? 0.9 : 2.4)) { e.spotted = w.tick; break; }
   }
+  if (e.t === 'phaser' && e.wait) { e.wait--; e.v = 0; settle(e); return; }
+  if (d.mends && w.tick % 10 === e.id % 10) mend(w, e, d);
   if (isHauler(e.t) && (o.k === 'mine' || o.k === 'dock')) { snipe(w, e, d); haul(w, e, d); settle(e); return; }
   switch (o.k) {
     case 'move': snipe(w, e, d); if (drive(w, e, d)) finish(w, e); break;
@@ -156,7 +168,10 @@ export function tickUnit(w: World, e: Ent) {
     case 'enter': { const t = w.byId.get(o.id); if (!t || !enter(w, e, d, t)) finish(w, e); break; }
     case 'deploy': deploy(w, e); if (e.ord.k === 'deploy') finish(w, e); break;
     default: {
-      if (!d.gun) { if (moving(e)) drive(w, e, d); else e.v = 0; break; }
+      // stands inside a building, because its way out was closed: go to the next free place
+      if (!d.fly && !moving(e) && (w.tick + e.id) % 20 === 0 && !w.passable(e, e.x, e.y)) { const [, area] = w.realm(d), c = w.paths.nearest(e.x, e.y, area, d.hover ? w.mainG : d.kind === 'sea' ? w.mainS : w.mainArea()); if (c >= 0) { e.dug = false; e.hx = (c % w.n) + 0.5; e.hy = Math.floor(c / w.n) + 0.5; go(w, e, e.hx, e.hy); } }
+      if (d.mends) { tend(w, e, d); break; }
+      if (!d.gun || d.id === 'demo') { if (moving(e)) drive(w, e, d); else e.v = 0; break; }
       let t = e.tgt ? w.byId.get(e.tgt) : undefined;
       if (!t && (w.tick + e.id) % 8 === 0) { t = acquire(w, e, e.dug || d.speed! < 0.1 || w.players[e.o]?.human === false ? 0.5 : 1) ?? undefined; if (t) e.tgt = t.id; }
       if (t && engage(w, e, d, t, 9)) break;
@@ -170,6 +185,20 @@ export function tickUnit(w: World, e: Ent) {
 }
 const settle = (e: Ent) => { if (dist(e.x, e.y, e.px, e.py) < 0.004) e.still++; else e.still = 0; };
 
+// ---------------------------------------------------------------- medics and repair rigs
+const helps = (w: World, e: Ent, d: Def, u: Ent) => u !== e && u.o >= 0 && !w.foes(e.o, u.o) && u.hp < u.max && !u.prey && !u.leave && (d.mends === 'inf' ? DEFS[u.t].kind === 'inf' : DEFS[u.t].kind === 'veh' || DEFS[u.t].kind === 'sea');
+/** Helps whoever needs it most within arm's reach. */
+function mend(w: World, e: Ent, d: Def) {
+  let best: Ent | null = null, bs = 1; w.near(e.x, e.y, 3, u => { if (helps(w, e, d, u) && u.hp / u.max < bs) { bs = u.hp / u.max; best = u; } }); const t = best as Ent | null; if (!t) { e.tgt = 0; return; }
+  t.hp = Math.min(t.max, t.hp + (d.mends === 'inf' ? 9 : 7 + t.max * 0.012) * [1, 1.3, 1.6][e.vet]); if (d.mends === 'veh') t.drone = 0; e.tgt = t.id; e.shotAt = w.tick; w.ev.push({ k: 'fx', f: 'heal', x: e.x, y: e.y, x2: t.x, y2: t.y, n: d.mends === 'inf' ? 0 : 1 });
+}
+/** Goes to the wounded nearby when nobody else gives an order, and comes back afterwards. */
+function tend(w: World, e: Ent, d: Def) {
+  if (moving(e)) { drive(w, e, d); return; } e.v = 0; if (e.tgt || (w.tick + e.id) % 20) return;
+  let best: Ent | null = null, bd = 9; w.near(e.hx, e.hy, 8, u => { if (helps(w, e, d, u) && u.hp < u.max * 0.92) { const q = dist(u.x, u.y, e.x, e.y); if (q < bd) { bd = q; best = u; } } }); const t = best as Ent | null;
+  if (t) go(w, e, t.x, t.y); else if (dist(e.x, e.y, e.hx, e.hy) > 1.6 && e.still > 30) go(w, e, e.hx, e.hy);
+}
+
 /** A ripper drone sits in its victim until one of them is finished. */
 function ride(w: World, e: Ent) {
   const t = w.byId.get(e.prey!);
@@ -181,7 +210,7 @@ function ride(w: World, e: Ent) {
 
 /** What a unit does when it reaches the thing it was sent into. */
 function enter(w: World, e: Ent, d: Def, t: Ent): boolean {
-  const td = DEFS[t.t], pad = td.role === 'depot' && d.kind === 'veh', near = pad ? dist(e.x, e.y, t.x, t.y) < 0.9 : gapTo(e.x, e.y, t) < (t.cx !== undefined ? 0.75 : 0.9);
+  const td = DEFS[t.t], pad = td.role === 'depot' && d.kind === 'veh', near = pad ? dist(e.x, e.y, t.x, t.y) < 0.9 : gapTo(e.x, e.y, t) < (t.cx !== undefined ? 0.75 : td.hover ? 1.7 : 0.9);
   if (!canEnter(w, e, t)) return false;
   if (!near) { if (!moving(e) || (t.cx === undefined && dist(e.gx, e.gy, t.x, t.y) > 1)) { if (e.stuck > 80 && !moving(e)) return false; go(w, e, t.x, t.y); e.stuck += 4; } drive(w, e, d); return true; }
   halt(e); e.v = 0;
@@ -190,19 +219,23 @@ function enter(w: World, e: Ent, d: Def, t: Ent): boolean {
     if (t.o === e.o) { t.hp = t.max; w.ev.push({ k: 'fx', f: 'repair', x: t.x, y: t.y }); w.say(e.o, 'Building repaired'); } else capture(w, t, e.o);
     w.drop(e); return true;
   }
+  if (e.t === 'spy' && t.cx !== undefined && w.foes(e.o, t.o)) { infiltrate(w, t, e.o); w.drop(e); return true; }
   if (t.cx !== undefined && t.o !== e.o && t.o >= 0 && (e.t === 'agent' || e.t === 'major')) { w.fuses.push({ id: t.id, at: w.tick + 34, src: e.id, o: e.o }); w.ev.push({ k: 'fx', f: 'place', x: t.x, y: t.y }); const a = Math.atan2(e.y - t.y, e.x - t.x); begin(w, e, { k: 'move', x: e.x + Math.cos(a) * 3, y: e.y + Math.sin(a) * 3 }); return true; }
-  if (t.cargo && t.cargo.length < td.seats!) {
+  if (t.cargo && room(t) >= bulk(e.t)) {
     if (t.cx !== undefined && t.o !== e.o) w.give(t, e.o);
     w.drop(e); e.hp = Math.max(1, e.hp); t.cargo.push(e); w.ev.push({ k: 'fx', f: 'place', x: t.x, y: t.y }); return true;
   }
   return false;
 }
+/** Free places inside. */
+export const room = (t: Ent) => (DEFS[t.t].seats ?? 0) - (t.cargo ?? []).reduce((a, c) => a + bulk(c.t), 0);
 export function canEnter(w: World, e: Ent, t: Ent): boolean {
   const d = DEFS[e.t], td = DEFS[t.t]; if (t.gone || t.up) return false;
   if (td.role === 'depot') return d.kind === 'veh' && t.o === e.o;
   if (e.t === 'engineer' && t.cx !== undefined && !isWall(t.t)) { if (t.o === e.o && !td.seats) return t.hp < t.max; if (!td.seats) return t.o !== e.o && (t.o < 0 || w.foes(e.o, t.o)); }
   if ((e.t === 'agent' || e.t === 'major') && t.cx !== undefined && w.foes(e.o, t.o) && !isWall(t.t)) return true;
-  if (d.kind !== 'inf' || d.fly || !td.seats || !t.cargo || t.cargo.length >= td.seats || e.t === 'hound') return false;
+  if (e.t === 'spy' && t.cx !== undefined && w.foes(e.o, t.o)) return !isWall(t.t);
+  if ((d.kind !== 'inf' && !(td.hover && d.kind === 'veh')) || d.fly || !td.seats || !t.cargo || room(t) < bulk(e.t) || (e.t === 'hound' && !td.hover)) return false;
   return t.o === e.o || (t.cx !== undefined && t.o < 0 && t.hp > t.max * 0.25 && !!d.gun);
 }
 
@@ -214,7 +247,14 @@ export function deploy(w: World, e: Ent) {
     const spot = hqSpot(w, e, cx, cy); if (!spot) { w.say(e.o, 'Cannot deploy here', undefined, undefined, undefined, 2); return; }
     if (dist(spot[0] + 2, spot[1] + 2, e.x, e.y) > 1.8) { begin(w, e, { k: 'move', x: spot[0] + 2, y: spot[1] + 2 }); e.next = [{ k: 'deploy' }]; return; }
     const hp = e.hp / e.max, xp = e.o; w.drop(e); const b = w.raise(id, xp, spot[0], spot[1]); b.hp = b.max * hp; w.ev.push({ k: 'fx', f: 'build', x: b.x, y: b.y, n: 4 });
-  } else if (e.cargo?.length) unload(w, e);
+  } else if (e.t === 'demo') w.kill(e, undefined, e.o);
+  else if (e.t === 'psion') { // a wave of pain through every head around
+    if (e.cool2 > 0) return; e.cool2 = 7 * TICKS; e.shotAt = w.tick; w.ev.push({ k: 'fx', f: 'psi', x: e.x, y: e.y });
+    const l: Ent[] = []; w.near(e.x, e.y, 3, u => { if (w.foes(e.o, u.o) && DEFS[u.t].kind === 'inf') l.push(u); }); for (const u of l) w.hurt(u, 135, 'blast', e, e.o);
+  } else if (e.cargo?.length) {
+    if (DEFS[e.t].hover) { const c = w.paths.nearest(e.x, e.y, w.areaL, w.areaL[w.field.cell(e.x, e.y)] || w.mainArea()); if (c < 0 || dist((c % w.n) + 0.5, Math.floor(c / w.n) + 0.5, e.x, e.y) > 2.6) { w.say(e.o, 'Cannot deploy here', undefined, undefined, undefined, 2); return; } }
+    unload(w, e);
+  }
 }
 export function hqSpot(w: World, e: Ent, cx: number, cy: number): [number, number] | null {
   for (let r = 0; r < 5; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
@@ -230,7 +270,7 @@ export function makeRoom(w: World, u: Ent, cx: number, cy: number, W: number, H:
 }
 export function unload(w: World, t: Ent) {
   const l = t.cargo ?? []; t.cargo = [];
-  l.forEach((r, i) => { const a = Math.PI / 4 + i * 1.3, k = t.cx !== undefined ? DEFS[t.t].w! / 2 + 0.6 : 0.8; w.unpack(r, t.o, t.x + Math.cos(a) * k, t.y + Math.sin(a) * k); });
+  l.forEach((r, i) => { const a = Math.PI / 4 + i * 1.3, k = t.cx !== undefined ? DEFS[t.t].w! / 2 + 0.6 : DEFS[t.t].hover ? 1.3 : 0.8; w.unpack(r, t.o, t.x + Math.cos(a) * k, t.y + Math.sin(a) * k); });
   if (t.cx !== undefined && DEFS[t.t].side === 'civil') w.give(t, -1);
 }
 

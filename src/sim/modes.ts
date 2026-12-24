@@ -31,14 +31,14 @@ export function troops(w: World, p: Player, x: number, y: number, list: string[]
 /** A ready base. Names without a side ("power") take the side of the player. */
 export function settleBase(w: World, p: Player, seat: number, list: string[], at?: [number, number]) {
   const [x, y] = at ?? startOf(w, seat), s = p.side[0];
-  for (const t of list) { const id = DEFS[t] ? t : `${s}_${t}`, c = { x, y }, q = t === 'hq' ? site(w, p, id, c, true) : site(w, p, id, c, true); if (q) { const b = w.raise(id, p.id, q[0], q[1], true); if (DEFS[id].role === 'refinery') w.spawn(`${s}_hauler`, p.id, b.cx! + 4.8, b.cy! + 1.5); if (DEFS[id].super) p.sw[DEFS[id].super!] = 0; } }
+  for (const t of list) { const id = DEFS[t] ? t : `${s}_${t}`, c = { x, y }, q = t === 'hq' ? site(w, p, id, c, true) : site(w, p, id, c, true); if (q) { const b = w.raise(id, p.id, q[0], q[1], true); if (DEFS[id].role === 'refinery') w.spawn(`${s}_hauler`, p.id, b.cx! + 4.8, b.cy! + 1.5); if (DEFS[id].super) p.sw[DEFS[id].super!] = 0; if (DEFS[id].shield) b.charged = 0; } }
   w.areas(); w.census();
 }
 
 /** Who comes in which wave. Later waves bring heavier things, every fifth one something big. */
 const LADDER: Record<Side, [string, number][]> = {
-  coalition: [['ranger', 1], ['hound', 2], ['lynx', 2], ['falcon', 4], ['skyranger', 6], ['phantom', 8], ['helios', 9]],
-  dominion: [['trooper', 1], ['flaktrooper', 2], ['bison', 2], ['flaktrack', 4], ['ripper', 5], ['shock', 6], ['thunder', 7], ['behemoth', 9], ['airship', 11]],
+  coalition: [['ranger', 1], ['hound', 2], ['lynx', 2], ['falcon', 4], ['marksman', 5], ['skyranger', 6], ['rail', 7], ['wasp', 8], ['phantom', 8], ['helios', 9], ['phaser', 11]],
+  dominion: [['trooper', 1], ['flaktrooper', 2], ['bison', 2], ['pyro', 3], ['flaktrack', 4], ['ripper', 5], ['shock', 6], ['tempest', 7], ['thunder', 7], ['vulture', 8], ['behemoth', 9], ['demo', 10], ['psion', 11], ['airship', 11]],
 };
 export function sendWave(w: World, p: Player, n: number, value: number, from: [number, number]) {
   const kinds = LADDER[p.side].filter(k => k[1] <= n), list: string[] = []; let left = value;

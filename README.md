@@ -1,6 +1,6 @@
 # Defend & Conquest (browser extension)
 
-A classic real-time strategy game: open your headquarters, dig ore, build a base, and send tanks, soldiers, jets and ships against the enemy. Everything is modelled in realistic 3D and shown from one fixed angle, like the strategy games of around 2000.
+A classic real-time strategy game: open your headquarters, dig ore, build a base, and send tanks, soldiers, jets and ships against the enemy. Two high tech armies fight with rail guns, mind control and energy shields. Everything is modelled in realistic 3D and shown from one fixed angle, like the strategy games of around 2000.
 
 ![A fight over an ore field](docs/battle.jpg)
 
@@ -14,12 +14,14 @@ A classic real-time strategy game: open your headquarters, dig ore, build a base
 Keep the unzipped folder where it is; the browser runs the game from it. The game never goes online.
 
 ## What is in it
-- **Two armies.** The Coalition has fast tanks, jets, light beams and teleporting tanks. The Dominion has heavy armour, lightning, rockets and airships. 26 units and 30 buildings.
+- **Two armies.** The Coalition builds white towers full of blue light, and has fast tanks, jets, light beams, phase weapons and rail guns. The Dominion builds black armour with glowing seams, and has heavy tanks, lightning, plasma, fire, mind control and airships. 41 units and 34 buildings.
 - **Conquest.** One to three computer opponents on four levels, alone or in teams, on 7 battlefields or a new random one each time.
 - **Defend.** Build for a few minutes, then hold out against waves that keep growing.
 - **Eight missions.** Four for each army.
-- **Four superweapons.** Nuclear missile, orbital beam, phase gate and iron veil.
-- **More to use.** Ships and submarines, engineers who capture buildings and oil derricks, town houses your soldiers can shoot from, crates, and promotions for units that win fights.
+- **Four superweapons.** Nuclear missile, orbital beam, phase gate and iron veil. Paratroopers come on top of that.
+- **Special troops.** Infiltrators who steal credits, psions who take over tanks, phase troopers, sharpshooters, medics, repair rigs, gunships, hover transports, drone carriers and a truck that is one big bomb.
+- **More to use.** Ships and submarines, energy shields, engineers who capture buildings and oil derricks, town houses your soldiers can shoot from, crates, and promotions for units that win fights.
+- **Your speed.** The game runs from half to four times the normal speed. Change it at any time in the sidebar, in the pause menu or in Settings.
 - **Saving.** Five places, and one that is saved by itself every few minutes. "Load game" is in the main menu.
 
 ## Controls
@@ -42,10 +44,11 @@ Keep the unzipped folder where it is; the browser runs the game from it. The gam
 | H, Space | Go to the headquarters, go to the last event |
 | Q W E R | The four pages of the sidebar |
 | K, L | Repair, sell |
+| Page Up, Page Down | Game faster, slower |
 | M | Sound off and on |
 | Esc | Cancel, or open the menu |
 
-If you like to give orders with the right button, change it in Settings. If the game is not smooth on your computer, choose the quality "Low" there.
+If you like to give orders with the right button, or want a bigger or smaller mouse pointer, change it in Settings. If the game is not smooth on your computer, choose the quality "Low" there.
 
 ## Compile after changing the code
 1. Install Node.js (version 22.18 or newer) from https://nodejs.org

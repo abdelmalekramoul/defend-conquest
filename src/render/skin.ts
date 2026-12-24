@@ -41,7 +41,8 @@ vec4 foliage(int pat, vec4 f) {
   return texture2D(uLeaf, vec2((f.x / f.z + (pat == 32 ? 1. : 0.)) * .5, .75 + clamp(f.y / f.w, -1., 1.) * .245));
 }
 float cutout(int pat, vec4 f) {
-  if (pat < 33 && pat > 29) return foliage(pat, f).r - .4;
+  if (pat > 32) return 1.;
+  if (pat > 29) return foliage(pat, f).r - .4;
   return texture2D(uSign, (vec2(mod(floor(f.z), 8.), 3. - floor(f.z / 8.)) + .03 + f.xy * .94) / vec2(8., 4.)).r - .5;
 }`;
 
@@ -57,7 +58,8 @@ float seam(float d, float w, float px) { return clamp((w - d) / px + .5, 0., 1.)
 
 const PAINT = `
 int pat = int(vMat.x * 255. + .5); float cover = 1.;
-if (pat >= 29) { cover = cutout(pat, vFc); cover = clamp(cover / max(fwidth(cover), pat > 29 ? .22 : .0001) + .5, 0., 1.); if (cover < .3) discard; }
+if (pat == 37 && fract(vObj.y * 24. - uT * .35) < .4) discard;
+if (pat >= 29 && pat < 33) { cover = cutout(pat, vFc); cover = clamp(cover / max(fwidth(cover), pat > 29 ? .22 : .0001) + .5, 0., 1.); if (cover < .3) discard; }
 vec3 nn = normalize(vObjN), an = abs(nn); vec2 q = an.y > .72 ? vObj.xz : (an.x > an.z ? vObj.zy : vObj.xy), f = vFc.xy;
 bool rim = vFc.z >= 0. && vFc.z < .0005; float e = vFc.z < 0. ? vFc.w : min(vFc.z - abs(f.x), vFc.w - abs(f.y)), px = max(.0004, max(fwidth(f.x), fwidth(f.y))), up = smoothstep(.55, .95, nn.y), side = 1. - smoothstep(.3, .8, an.y);
 vec4 n1 = texture2D(uN, q * .31), n2 = texture2D(uN, q * 1.7 + .31);
@@ -123,6 +125,18 @@ else if (pat == 26) { em += c * wear * 1.7 * (vState.w == 2. ? .05 : 1.); c *= .
 else if (pat == 27) { vec2 g = .5 - abs(fract(f / .075) - .5); l = seam(min(g.x, g.y) * .075, .0025, px); c = mix(c * (.7 + .6 * rnd(floor(f / .075))), vec3(.45), l * .6); }
 else if (pat == 28) c *= .6 + .6 * n2.g + .5 * smoothstep(.0, .2, vUp);
 else if (pat == 29) c *= .8 + .3 * n2.r;
+else if (pat > 32) { // high technology
+  float on = vState.w == 2. ? .06 : 1., big = step(.05, min(vFc.z, vFc.w)); vec3 hot = vMat.w > .5 ? vec3(1., .2, .03) : vec3(.08, .56, 1.); wear = 0.;
+  if (pat == 33) { // plates of different sizes, some with a narrow light
+    vec2 s = vec2(.46, .32), g = f / s + .5; g.x += .37 * mod(floor(g.y), 3.); vec2 d = (.5 - abs(fract(g) - .5)) * s; float r = rnd(floor(g) + floor(vFc.zw * 5.)); l = rim ? 0. : seam(min(d.x, d.y), .0036, px) * step(.02, e); c *= (.88 + .2 * r) * (1. - .55 * l) * (.93 + .1 * n2.r + .06 * n1.a); bh -= l * .006; ro = clamp(ro + (n2.a - .5) * .16, .12, .9);
+    k = rim ? 0. : big * step(.7, r) * seam(abs(fract(g.y) - .5) * s.y, .0075, px) * step(abs(fract(g.x) - .5), .27) * step(.02, e); c = mix(c, vec3(.01), k); em += hot * k * 1.1 * on;
+  } else if (pat == 34) { // cells of an energy panel
+    vec2 h = f / .085, R = vec2(1., 1.7320508), a = mod(h, R) - R * .5, b = mod(h - R * .5, R) - R * .5, v = dot(a, a) < dot(b, b) ? a : b, id = h - v; float t = max(dot(abs(v), vec2(.5, .8660254)), abs(v.x)); l = seam((.5 - t) * .085, .0036, px); float r = rnd(floor(id * 3.1)); c *= .7 + .6 * r; em += hot * (.5 * l + .5 * step(.62, r) * (.35 + .65 * pow(.5 + .5 * sin(uT * 1.3 + r * 40.), 3.)) * (1. - l)) * on;
+  } else if (pat == 35) { // narrow windows, storey over storey
+    float H = .15, y = f.y / H + .5, row = floor(y), Y = abs(fract(y) - .5) * H, x = f.x / .17 + row * .37, r = rnd(vec2(floor(x), row) + floor(vFc.zw * 6.)); k = rim ? 0. : side * seam(Y, .021, px) * smoothstep(.0, .012, e - .02) * smoothstep(.02, .05, .5 - abs(fract(x) - .5)); c = mix(c * (.93 + .1 * n2.r), vec3(.012, .016, .022), k); ro = mix(ro, .08, k); me = mix(me, .5, k); em += k * step(.45, r) * mix(vec3(1., .72, .4), hot, .55) * (.25 + .5 * r) * on; l = rim ? 0. : seam(abs(Y - .034), .003, px) * side; c *= 1. - .5 * l;
+  } else if (pat == 36) { em += c * (.7 + 1.5 * pow(.5 + .5 * sin((vObj.x + vObj.y * 1.3 + vObj.z) * 7. - uT * 4.), 6.)) * on; c *= .4; }
+  else { em += c * (.8 + .25 * sin(uT * 11.)) * on; c = vec3(0.); }
+}
 else { // leaves and needles, lighter towards the ends of the branches
   vec4 t = foliage(pat, vFc); t.gb /= max(t.r, .2); float v = rnd(floor(vWp * 1.3)); c *= (.36 + .86 * t.g) * mix(vec3(1.12, 1., .8), vec3(.9, 1., 1.05), clamp(v * .6 + t.b * .4, 0., 1.)); if (pat == 31) c *= .6 + .6 * smoothstep(.1, .9, f.x / vFc.z);
 }
@@ -137,11 +151,11 @@ if (pat < 10) {
 #ifndef LITE
 else if (pat > 11 && pat < 20) { float s = texture2D(uN, vec2(q.x * 1.7 + .2, q.y * .17)).g; c *= 1. - side * smoothstep(.5, .8, s) * (.2 + .4 * wear); }
 #endif
-if (pat < 25) {
-  float low = smoothstep(.34, .03, vUp + (n2.r - .5) * .2); k = low * smoothstep(.3, .62, n1.r * .45 + n2.r * .55) * (pat < 12 ? .75 : .4); c = mix(c, uDust * .62, k); me *= 1. - k; ro = mix(ro, .96, k); bh *= 1. - k * .5;
+if (pat < 25 || pat == 33 || pat == 35) {
+  float low = smoothstep(.34, .03, vUp + (n2.r - .5) * .2); k = low * smoothstep(.3, .62, n1.r * .45 + n2.r * .55) * (pat < 12 ? .75 : pat > 32 ? .22 : .4); c = mix(c, uDust * .62, k); me *= 1. - k; ro = mix(ro, .96, k); bh *= 1. - k * .5;
   c = mix(c, uDust, up * (.03 + .11 * n1.a)); c = mix(c, vec3(.05, .042, .033), (1. - ao) * (1. - ao) * .5);
 }
-if (uSnow > 0. && pat != 20 && pat != 26 && pat != 7 && pat != 8) { k = pat == 28 ? .85 * smoothstep(.02, .1, vUp + n2.r * .1) : pat < 25 ? smoothstep(.5, .57, n1.r * .5 + n2.r * .38 + .12 * n3.g + (vTeam.w > .5 ? -.05 : .02)) * smoothstep(.45, .8, nn.y) * .9 : 0.; c = mix(c, vec3(.74, .79, .86), k); ro = mix(ro, .9, k); me *= 1. - k; }
+if (uSnow > 0. && pat != 20 && pat != 26 && pat != 7 && pat != 8) { k = pat == 28 ? .85 * smoothstep(.02, .1, vUp + n2.r * .1) : pat < 25 || pat == 33 || pat == 35 ? smoothstep(.5, .57, n1.r * .5 + n2.r * .38 + .12 * n3.g + (vTeam.w > .5 ? -.05 : .02)) * smoothstep(.45, .8, nn.y) * .9 : 0.; c = mix(c, vec3(.74, .79, .86), k); ro = mix(ro, .9, k); me *= 1. - k; }
 if (dmg > 0. && pat != 29) { float s = smoothstep(.72 - dmg * .55, .82 - dmg * .5, n1.a * .55 + n2.r * .5); c = mix(c, vec3(.022, .02, .018), s * .92); em *= 1. - s; ro = mix(ro, .95, s); me *= 1. - s; if (dmg > .5) em += vec3(1.4, .32, .05) * smoothstep(.55, .75, n2.g) * s * (dmg - .5) * (.6 + .4 * sin(uT * 5. + vObj.x * 9.)); }
 c *= mix(.76, 1., ao);
 if (vState.w == 1.) { float p = .5 + .5 * sin(uT * 5. + (vWp.x + vWp.y) * 3.); c = mix(c, vec3(.05, .01, .012), .82); em = vec3(.75, .05, .03) * (.25 + .5 * p); me = .9; ro = .25; }
@@ -158,7 +172,7 @@ vObj = position; vObjN = normal; vCol = aCol; vMat = aMat; vState = iState; vTea
     s.fragmentShader = (lite.on ? '#define LITE\n' : '') + s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD)
       .replace('#include <color_fragment>', PAINT + '\ndiffuseColor.rgb = c;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = ro;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = me;')
-      .replace('#include <normal_fragment_maps>', '#ifndef LITE\nif (pat < 25) normal = bumped(-vViewPosition, normal, bh); else\n#endif\nif (pat == 30) normal = normalize(normal + vec3(vFc.xy / vFc.w * .35, .2));')
+      .replace('#include <normal_fragment_maps>', '#ifndef LITE\nif (pat < 25 || pat > 32) normal = bumped(-vViewPosition, normal, bh); else\n#endif\nif (pat == 30) normal = normalize(normal + vec3(vFc.xy / vFc.w * .35, .2));')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += em;')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= mix(.22, 1., ao); reflectedLight.indirectSpecular *= ao * ao;')
       .replace('#include <opaque_fragment>', `outgoingLight *= shroud(vWp); ${extra}\n#include <opaque_fragment>\ngl_FragColor.a *= cover;`);
