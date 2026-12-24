@@ -1,0 +1,1 @@
+"use strict";(()=>{chrome.action.onClicked.addListener(async()=>{let e=await chrome.runtime.getContexts?.({contextTypes:["TAB"]}).catch(()=>[]);e?.length?(await chrome.tabs.update(e[0].tabId,{active:!0}),await chrome.windows.update(e[0].windowId,{focused:!0})):await chrome.tabs.create({url:chrome.runtime.getURL("index.html")})});})();

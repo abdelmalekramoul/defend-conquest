@@ -1,0 +1,25 @@
+{
+  "name": "defend-and-conquest",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test \"tests/*.test.ts\"",
+    "bake": "node tools/bake.ts",
+    "bake:sound": "node tools/sound.ts",
+    "start": "node build.mjs --serve"
+  },
+  "dependencies": {
+    "@fontsource/saira-condensed": "^5.3.1",
+    "@fontsource/saira-stencil-one": "^5.3.1",
+    "preact": "^11.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

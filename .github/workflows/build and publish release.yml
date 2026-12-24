@@ -1,0 +1,57 @@
+name: build and publish release
+
+# Run it by hand: Actions tab > "build and publish release" > Run workflow
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check for a new version
+        id: check
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # stops with an error if GitHub cannot be asked, so nothing is guessed
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
+          if grep -qxF "v$VERSION" <<< "$TAGS"; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "Version $VERSION is already released. Nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "New version $VERSION found." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Test and build
+        if: steps.check.outputs.new == 'true'
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+
+      - name: Publish release
+        if: steps.check.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          (cd dist && zip -r "../defend-and-conquest-$VERSION.zip" .)
+          gh release create "v$VERSION" "defend-and-conquest-$VERSION.zip" \
+            --target "$GITHUB_SHA" \
+            --title "Defend & Conquest $VERSION" \
+            --notes "Download defend-and-conquest-$VERSION.zip, unzip it, then use Load unpacked on your browser's extensions page." \
+            --generate-notes
