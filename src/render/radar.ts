@@ -4,7 +4,7 @@ import type { World } from '../sim/world.ts';
 import { Actors } from './actors.ts';
 import type { Stage } from './stage.ts';
 
-const css = (h: number) => `#${h.toString(16).padStart(6, '0')}`, BASE = { green: [92, 128, 58], snow: [196, 208, 220], desert: [186, 146, 92] } as const, WOOD = { green: [48, 84, 38], snow: [66, 96, 84], desert: [120, 118, 62] } as const;
+const css = (h: number) => `#${h.toString(16).padStart(6, '0')}`, BASE = { green: [90, 104, 52], snow: [196, 208, 220], desert: [186, 146, 92] } as const, WOOD = { green: [46, 64, 32], snow: [66, 96, 84], desert: [120, 118, 62] } as const;
 /** Paints the land as seen from high above, one dot for about each cell. */
 export function landPicture(f: Field, w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!, d = g.createImageData(w, h), { m } = f.spec, t = f.spec.theme;

@@ -5,6 +5,7 @@ import { SEA } from '../sim/field.ts';
 import { visible } from '../sim/fight.ts';
 import type { Ent } from '../sim/state.ts';
 import type { World } from '../sim/world.ts';
+import { type Contact, foot } from './contact.ts';
 import type { Fx } from './fx.ts';
 import { DUST, FIRE, FLAT, GLOW, SMOKE } from './fx.ts';
 import type { Ground } from './ground.ts';
@@ -20,7 +21,7 @@ const tall = new Map<string, number>();
 /** Height of a moving door, so that it slides just out of sight. */
 const doorHeight = (t: string) => { let h = tall.get(t); if (h === undefined) { const p = model(t).parts.find(q => q.name === 'door')!; let a = 9, b = -9; for (let i = 1; i < p.pos.length; i += 3) { a = Math.min(a, p.pos[i]); b = Math.max(b, p.pos[i]); } tall.set(t, h = b - a); } return h; };
 /** Widths of the marks that tracks and wheels leave. */
-const RUTS: Record<string, [number, number]> = { lynx: [0.95, 0.8], bison: [1.1, 0.9], behemoth: [1.5, 1], phantom: [0.98, 0.7], helios: [0.98, 0.7], d_hauler: [1.15, 0.9], c_hauler: [1.0, 0.55], thunder: [0.8, 0.5], falcon: [0.84, 0.45], flaktrack: [0.9, 0.6], c_mhq: [1.3, 0.7], d_mhq: [1.45, 1] };
+const RUTS: Record<string, [number, number]> = { lynx: [0.76, 0.8], bison: [0.82, 0.9], behemoth: [1.15, 1], phantom: [0.76, 0.7], helios: [0.72, 0.7], d_hauler: [0.86, 0.9], c_hauler: [0.79, 0.55], thunder: [0.6, 0.5], falcon: [0.62, 0.45], flaktrack: [0.62, 0.6], c_mhq: [1.03, 0.7], d_mhq: [1.11, 1] };
 
 /** Draws units and buildings between two ticks of the simulation. */
 export class Actors {
@@ -30,23 +31,23 @@ export class Actors {
   /** Can the player see this one at all? */
   static shown(w: World, me: number, e: Ent) { if (e.prey || e.gone) return false; if (me < 0) return true; const p = w.players[me], own = e.o >= 0 && w.players[e.o].team === p.team; if (own) return true; const c = w.field.cell(e.x, e.y); if (!p.seen[c] || (e.cx === undefined && p.vis && !p.vis[c])) return false; return e.t === 'sub' ? visible(w, me, e) : true; }
 
-  draw(w: World, me: number, k: number, dt: number, time: number, stage: Stage, herd: Herd, fx: Fx, ground: Ground) {
+  draw(w: World, me: number, k: number, dt: number, time: number, stage: Stage, herd: Herd, dark: Contact, fx: Fx, ground: Ground) {
     this.frame++; const f = w.field, strong = w.players.map(p => w.powered(p)), snow = f.spec.theme;
     for (const e of w.ents) {
       if (e.gone || e.prey) continue; const b = e.cx !== undefined, x = b ? e.x : lerp(e.px, e.x, k), y = b ? e.y : lerp(e.py, e.y, k);
       if (!stage.sees(x, y, b ? 5.5 : 3.5) || !Actors.shown(w, me, e)) { const q = this.anim.get(e.id); if (q) { q.x = x; q.y = y; } continue; }
-      const q = this.get(e), team = e.o >= 0 ? TEAM[w.players[e.o].color] : GREY, left = e.hp / e.max, dmg = left < 0.6 ? 0.14 + 0.56 * smooth(0.6, 0, left) : 0, mode = e.veil ? 1 : 0; q.seen = this.frame;
+      const q = this.get(e), team = e.o >= 0 ? TEAM[w.players[e.o].color] : GREY, left = e.hp / e.max, dmg = left < 0.6 ? (DEFS[e.t].kind === 'inf' ? 0.32 : 1) * (0.14 + 0.56 * smooth(0.6, 0, left)) : 0, mode = e.veil ? 1 : 0; q.seen = this.frame;
       if (e.shotAt !== q.shot) { q.shot = e.shotAt; q.kick = 1; } q.kick = Math.max(0, q.kick - dt * 5.5);
-      if (b) this.building(w, e, q, team, dmg, mode, dt, time, strong, herd, fx); else this.unit(w, e, q, x, y, team, dmg, mode, k, dt, time, me, herd, fx, ground, snow);
+      if (b) this.building(w, e, q, team, dmg, mode, dt, time, strong, herd, dark, fx); else this.unit(w, e, q, x, y, team, dmg, mode, k, dt, time, me, herd, dark, fx, ground, snow);
     }
     if (this.frame % 200 === 0) for (const [i] of this.anim) if (!w.byId.has(i)) this.anim.delete(i);
   }
 
   private lamps(name: string, m: THREE.Matrix4, fx: Fx, time: number, k: number) { for (const l of model(name).lamps) { const a = l.blink ? (Math.sin(time * 6.283 * l.blink) > 0.2 ? 1 : 0.12) : 0.8 + 0.1 * Math.sin(time * 9 + l.at[0] * 5); V.set(...l.at).applyMatrix4(m); fx.now(GLOW, V.x, V.y, V.z, l.s * 1.5, l.s * 1.5, 0, l.c, 0.5 * a * k); } }
 
-  private building(w: World, e: Ent, q: Anim, team: THREE.Color, dmg: number, mode: number, dt: number, time: number, strong: boolean[], herd: Herd, fx: Fx) {
+  private building(w: World, e: Ent, q: Anim, team: THREE.Color, dmg: number, mode: number, dt: number, time: number, strong: boolean[], herd: Herd, dark: Contact, fx: Fx) {
     const d = DEFS[e.t], m = model(e.t), sea = d.role === 'yard', h = sea ? SEA : w.field.z(e.x, e.y), on = !(d.power && d.power < 0) || e.o < 0 || strong[e.o], rise = e.up ? 1 - e.up / (isWall(e.t) ? 8 : 34) : e.sell ? e.sell / 26 : 1, md = mode || (on ? 0 : 2);
-    M.makeTranslation(e.x, h, e.y);
+    M.makeTranslation(e.x, h, e.y); if (!sea) dark.add(M, 0, 0, d.w! / 2 + (isWall(e.t) ? 0.1 : 0.4), d.h! / 2 + (isWall(e.t) ? 0.1 : 0.4), 0.62 * rise);
     if (isWall(e.t)) { // walls reach out to their neighbours
       herd.add(e.t, 0, M, team, rise, dmg, 0, md); const n = w.n;
       for (const [dx, dy, a] of [[1, 0, 0], [0, 1, 1], [-1, 0, 2], [0, -1, 3]] as const) { const o = w.byId.get(w.bld[(e.cy! + dy) * n + e.cx! + dx]); if (o && isWall(o.t) && o.o === e.o) { R.makeRotationY(-a * Math.PI / 2); P.multiplyMatrices(M, R); herd.add(e.t + '2', 0, P, team, rise, dmg, 0, md); } } return;
@@ -73,11 +74,11 @@ export class Actors {
     }
   }
 
-  private unit(w: World, e: Ent, q: Anim, x: number, y: number, team: THREE.Color, dmg: number, mode: number, k: number, dt: number, time: number, me: number, herd: Herd, fx: Fx, ground: Ground, theme: string) {
+  private unit(w: World, e: Ent, q: Anim, x: number, y: number, team: THREE.Color, dmg: number, mode: number, k: number, dt: number, time: number, me: number, herd: Herd, dark: Contact, fx: Fx, ground: Ground, theme: string) {
     const d = DEFS[e.t], f = w.field, sea = d.kind === 'sea', air = !!d.fly, z = lerp(e.pz, e.z, k), a = lerpAngle(e.pa, e.a, k), ta = lerpAngle(e.pta, e.ta, k), step = Math.min(0.5, dist(x, y, q.x, q.y)); let h = sea ? SEA : f.z(x, y) + z;
     const own = me < 0 || (e.o >= 0 && w.players[e.o].team === w.players[me].team), veiled = !!e.hide;
     if (e.t === 'phantom' && veiled && !own && !visible(w, me, e)) { M.makeRotationY(e.id); M.setPosition(x, h, y); herd.add(this.tree, 0, M, team); return; }
-    if (e.t === 'phantom' && veiled && !mode) mode = 3; const by = d.kind === 'inf', small = by || d.kind === 'air' ? 1.0 : 1;
+    if (e.t === 'phantom' && veiled && !mode) mode = 3; const by = d.kind === 'inf';
     // which way is up: vehicles lean with the ground, jets lean into the turn, ships roll in the waves
     let nx = 0, nz = 0; if (!by && !sea && z < 0.4) { const r = 0.32; nx = -(f.z(x + r, y) - f.z(x - r, y)) / (2 * r); nz = -(f.z(x, y + r) - f.z(x, y - r)) / (2 * r); } if (sea) { nx = Math.sin(time * 1.1 + e.id) * 0.02; nz = Math.cos(time * 0.9 + e.id) * 0.02; h += Math.sin(time * 1.3 + e.id) * 0.02 - (e.t === 'sub' ? (veiled ? 0.3 : 0.12) : 0); }
     const g = Math.min(1, dt * 9); q.nx += (nx - q.nx) * g; q.nz += (nz - q.nz) * g; const wa = clamp(wrap(a - q.a) / Math.max(dt, 0.001), -3, 3); q.a = a; q.bank += ((air && !by ? wa * (e.t === 'airship' ? 0.12 : 0.34) : 0) - q.bank) * Math.min(1, dt * 5);
@@ -85,7 +86,7 @@ export class Actors {
     if (air && z > 0.4) { h += Math.sin(time * 1.7 + e.id) * (e.t === 'airship' ? 0.05 : 0.04); } q.h = h;
     if (by) { q.walk += step * (e.t === 'hound' ? 7.5 : 10.5); if (z < 0.4 && step > 0.0004) h += Math.abs(Math.cos(q.walk)) * 0.022; }
     if (e.dug) { M.makeRotationY(-a); M.setPosition(x, h, y); herd.add('f_bags', 0, M, team); h -= 0.07; }
-    M.makeBasis(X, Y, Z); if (q.kick && !by && d.gun && !sea) { h += 0; x -= Math.cos(ta) * 0.035 * q.kick; y -= Math.sin(ta) * 0.035 * q.kick; } M.setPosition(x, h, y); if (small !== 1) M.scale(V.set(small, small, small));
+    M.makeBasis(X, Y, Z); if (q.kick && !by && d.gun && !sea) { h += 0; x -= Math.cos(ta) * 0.035 * q.kick; y -= Math.sin(ta) * 0.035 * q.kick; } M.setPosition(x, h, y); if (!sea && z < 0.4) { if (by) dark.add(M, 0, 0, 0.17, 0.17, 0.6); else { const u = foot(e.t); dark.add(M, u[0], u[1], u[2] + 0.13, u[3] + 0.13, 0.8); } }
     if (step < 0.4) q.roll += step * 8.5 * (e.v < 0 ? -1 : 1); if (q.roll > 1000) q.roll -= 1000;
     const m = model(e.t), sw = by && step > 0.0004 && z < 0.4 ? Math.sin(q.walk) * 0.62 : 0;
     m.parts.forEach((part, i) => {

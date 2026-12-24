@@ -1,6 +1,6 @@
 # Defend & Conquest (browser extension)
 
-A classic real-time strategy game: open your headquarters, dig ore, build a base, and send tanks, soldiers, jets and ships against the enemy. Everything is modelled in 3D and shown from one fixed angle, like the strategy games of around 2000.
+A classic real-time strategy game: open your headquarters, dig ore, build a base, and send tanks, soldiers, jets and ships against the enemy. Everything is modelled in realistic 3D and shown from one fixed angle, like the strategy games of around 2000.
 
 ![A fight over an ore field](docs/battle.jpg)
 
@@ -45,7 +45,7 @@ Keep the unzipped folder where it is; the browser runs the game from it. The gam
 | M | Sound off and on |
 | Esc | Cancel, or open the menu |
 
-If you like to give orders with the right button, change it in Settings.
+If you like to give orders with the right button, change it in Settings. If the game is not smooth on your computer, choose the quality "Low" there.
 
 ## Compile after changing the code
 1. Install Node.js (version 22.18 or newer) from https://nodejs.org

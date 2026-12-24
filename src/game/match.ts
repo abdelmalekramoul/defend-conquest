@@ -54,9 +54,9 @@ export class Match {
       if (w.over && !this.ended) { this.ended = performance.now(); this.sound.end(w.over.win); this.onHud(); } if (this.ended && performance.now() - this.ended > 5200) { this.paused = true; this.onEnd(); }
       if (w.tick - this.savedAt > 150 * TICKS && !w.over) { this.savedAt = w.tick; const go = () => saveTo('auto', w, this.title); if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 4000 }); else go(); }
     }
-    this.control.update(step); view.frame(Math.min(1, this.acc), this.paused ? 0 : step, !this.paused); this.marks.draw(view, w, this.me, this.control.hand, Math.min(1, this.acc), step); const p = w.players[this.me]; this.radar?.draw(w, this.me, view.stage, view.time, !p || p.radar || !!w.over);
-    this.sound.frame(this, step); this.hudAt += step; if (this.hudAt > 0.11) { this.hudAt = 0; this.onHud(); } this.pace(dt);
+    this.pace(dt); this.control.update(step); view.frame(Math.min(1, this.acc), this.paused ? 0 : step, !this.paused); this.marks.draw(view, w, this.me, this.control.hand, Math.min(1, this.acc), step); const p = w.players[this.me]; this.radar?.draw(w, this.me, view.stage, view.time, !p || p.radar || !!w.over);
+    this.sound.frame(this, step); this.hudAt += step; if (this.hudAt > 0.11) { this.hudAt = 0; this.onHud(); }
   }
-  /** Slower computers get a coarser picture instead of a slow game. */
+  /** Slower computers get a coarser picture instead of a slow game. This empties the canvas, so it has to happen before the drawing. */
   private pace(dt: number) { const s = this.slow; s.n++; s.t += dt; if (s.t < 2.5) return; const f = s.n / s.t; s.n = s.t = 0; if (document.hidden) return; if (f < 33 && s.k > 0.62) { s.k -= 0.16; this.view.stage.scaleTo(this.view.stage.full * s.k); } else if (f > 57 && s.k < 1) { s.k = Math.min(1, s.k + 0.08); this.view.stage.scaleTo(this.view.stage.full * s.k); } }
 }

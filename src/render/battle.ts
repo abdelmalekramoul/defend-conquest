@@ -43,7 +43,7 @@ export class Battle {
     if (s > 0.55 || o.light) this.stage.flash(x, y, h + 0.7, 0xffa050, 10 + s * 16, 0.25 + s * 0.13);
   }
   private scrap(name: string, part: number, x: number, h: number, y: number, c: THREE.Color, force: number, s = 1, smoke = false) { if (this.scraps.length < 160) { const a = Math.random() * 6.28, v = rnd(0.6, 2.4) * force; this.scraps.push({ name, part, x, h, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: rnd(2.5, 5.5) * force, rx: Math.random() * 6, ry: Math.random() * 6, wx: rnd(-9, 9), wy: rnd(-9, 9), t: 0, life: rnd(1.6, 3), c, s, smoke }); } }
-  private splash(x: number, y: number, s: number) { for (let i = 0; i < 7; i++) { const a = Math.random() * 6.28; this.fx.add(DUST, x, SEA + 0.1, y, { life: rnd(0.5, 0.9), s0: 0.2 * s, s1: 0.8 * s, c0: 0xeaf6ff, a: 0.75, vx: Math.cos(a) * 0.9 * s, vz: Math.sin(a) * 0.9 * s, vy: rnd(1.5, 3.6) * s, g: 6 }); } this.fx.add(FLAT + RING, x, SEA + 0.04, y, { life: 0.9, s0: 0.4 * s, s1: 2.6 * s, c0: 0xffffff, a: 0.5 }); }
+  private splash(x: number, y: number, s: number) { for (let i = 0; i < 7; i++) { const a = Math.random() * 6.28; this.fx.add(DUST, x, SEA + 0.1, y, { life: rnd(0.5, 0.9), s0: 0.2 * s, s1: 0.8 * s, c0: 0xeaf6ff, a: 0.75, vx: Math.cos(a) * 0.9 * s, vz: Math.sin(a) * 0.9 * s, vy: rnd(1.5, 3.6) * s, g: 6 }); } this.fx.add(FLAT + RING, x, SEA + 0.04, y, { life: 0.9, s0: 0.4 * s, s1: 2.4 * s, c0: 0xffffff, a: 0.34 }); }
 
   // ---------------------------------------------------------------- events
   event(w: World, e: Ev, me: number) {
@@ -65,7 +65,7 @@ export class Battle {
     // cannons and launchers
     const s = { lynx: 0.62, bison: 0.72, behemoth: 0.85, destroyer: 0.8, flaktrooper: 0.36, flaktrack: 0.45, d_flak: 0.6, thunder: 0.9, dread: 1 }[g] ?? 0.45, rocket = g === 'thunder' || g === 'dread';
     fx.add(STAR, x, h, y, { life: 0.09, s0: s, s1: s * 1.5, c0: 0xffeeb0, add: 1 }); fx.add(GLOW, x, h, y, { life: 0.16, s0: s * 2.6, c0: 0xffa040, a: 0.7, add: 1 });
-    for (let i = 0; i < (rocket ? 14 : 4) * fx.density; i++) { const v = rocket ? -rnd(0.5, 2.6) : rnd(0.4, 1.8), b = a + rnd(-0.35, 0.35) * (rocket ? 3 : 1); fx.add(puff(), x + Math.cos(a) * 0.1, h, y + Math.sin(a) * 0.1, { life: rnd(0.5, 1.1), s0: s * 0.3, s1: s * 1.1, c0: 0xcfc8bd, c1: 0xe4e0da, a: 0.5, vx: Math.cos(b) * v, vz: Math.sin(b) * v, vy: rnd(0.1, 0.6), drag: 3 }); }
+    for (let i = 0; i < (rocket ? 14 : 6) * fx.density; i++) { const v = rocket ? -rnd(0.5, 2.6) : rnd(0.4, 1.8), b = a + rnd(-0.35, 0.35) * (rocket ? 3 : 1); fx.add(rocket ? puff() : DUST, x + Math.cos(a) * 0.1, h, y + Math.sin(a) * 0.1, { life: rnd(0.5, 1.1), s0: s * 0.3, s1: s * 1.1, c0: 0xcfc8bd, c1: 0xe4e0da, a: rocket ? 0.5 : 0.34, vx: Math.cos(b) * v, vz: Math.sin(b) * v, vy: rnd(0.1, 0.6), drag: 3 }); }
   }
   private hit(w: World, e: Extract<Ev, { k: 'hit' }>) {
     const { fx } = this, { g, x, y, z: h } = e, wet = !e.air && w.field.water[w.field.cell(x, y)] === 1 && h < 0;
@@ -148,7 +148,7 @@ export class Battle {
       if (wh === 'beam') { const q = 0.9 / Math.max(0.01, fl); fx.line(x - dx * q, h - dh * q, y - dy * q, x, h, y, 0.14, 0x60ffdc, 0.9); fx.now(GLOW, x, h, y, 0.9, 0.9, 0, 0x50ffd8, 0.7); continue; }
       const name = wh === 'rocket' ? 'f_rocket' : wh === 'bomb' ? 'f_bomb' : wh === 'torpedo' ? 'f_torpedo' : 'f_missile'; M.makeRotationFromEuler(E.set(0, -Math.atan2(dy, dx), wh === 'bomb' ? 0 : Math.atan2(dh, fl), 'YZX')); M.setPosition(x, wh === 'torpedo' ? SEA - 0.08 : h, y); herd.add(name, 0, M, c);
       if (wh === 'torpedo') { if (Math.random() < dt * 26) fx.add(FLAT + DUST, x, SEA + 0.03, y, { life: 0.9, s0: 0.12, s1: 0.4, c0: 0xffffff, a: 0.55 }); continue; } if (wh === 'bomb') continue;
-      const big = wh === 'rocket' ? 1 : 0.42, bx = x - dx / Math.max(fl, 0.01) * 0.4 * big, by = y - dy / Math.max(fl, 0.01) * 0.4 * big, bh = h - dh * 0.6; fx.now(GLOW, bx, bh, by, 1.5 * big, 1.5 * big, 0, 0xffa040, 0.9);
+      const big = wh === 'rocket' ? 1 : 0.42, L = Math.max(0.01, Math.hypot(fl, dh)), bx = x - dx / L * 0.5 * big, by = y - dy / L * 0.5 * big, bh = h - dh / L * 0.5 * big; fx.now(GLOW, bx - dx / L * 0.12 * big, bh - dh / L * 0.12 * big, by - dy / L * 0.12 * big, 0.85 * big, 0.85 * big, 0, 0xffa040, 0.95);
       for (let i = 0; i < 2; i++) if (Math.random() < dt * 38 * fx.density) { const q = Math.random(); fx.add(puff(), bx - dx * q, bh - dh * q, by - dy * q, { life: rnd(0.5, 1) * (0.6 + big), s0: 0.16 * big + 0.04, s1: 0.62 * big + 0.05, c0: 0xf2eee8, c1: 0xbfbab4, a: 0.62, vy: 0.12 }); }
     }
     // ---- light
@@ -168,7 +168,7 @@ export class Battle {
     n = 0; for (const t of this.notes) { t.t += dt; if (t.t < 1.6) this.notes[n++] = t; } this.notes.length = n;
 
     for (const c of w.crates) if (stage.sees(c.x, c.y, 1) && lit(c.x, c.y)) { M.makeRotationY(0.4); M.setPosition(c.x, f.z(c.x, c.y), c.y); herd.add('bonus', 0, M, WHITE); fx.now(GLOW, c.x, f.z(c.x, c.y) + 0.35, c.y, 1.6, 1.6, 0, 0xffc850, 0.35 + 0.2 * Math.sin(time * 4)); }
-    for (const r of w.rads) if (stage.sees(r.x, r.y, r.r) && Math.random() < dt * 16) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r.r, x = r.x + Math.cos(a) * q, y = r.y + Math.sin(a) * q; fx.add(DUST, x, f.z(x, y) + 0.1, y, { life: 1.8, s0: 0.5, s1: 1.7, c0: 0x9be04a, a: 0.3, vy: 0.35, add: 0.5 }); fx.add(FLAT + GLOW, x, f.z(x, y) + 0.05, y, { life: 1.4, s0: 1.6, c0: 0x78ff30, a: 0.35, add: 1 }); }
+    for (const r of w.rads) if (stage.sees(r.x, r.y, r.r) && Math.random() < dt * 16) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r.r, x = r.x + Math.cos(a) * q, y = r.y + Math.sin(a) * q; fx.add(DUST, x, f.z(x, y) + 0.1, y, { life: 1.8, s0: 0.5, s1: 1.7, c0: 0x9be04a, a: 0.3, vy: 0.35, add: 0.5 }); fx.add(FLAT + GLOW, x, f.z(x, y) + 0.05, y, { life: 1.4, s0: 2.1, c0: 0x6cd838, a: 0.2, add: 1 }); }
     for (const s of w.strikes) {
       const h = f.z(s.x, s.y), t = s.t + k; if (s.k === 'nuke') {
         const c = TEAM[w.players[s.o].color], up = t / TICKS; if (t < 70) { const H = f.z(s.sx, s.sy) + 0.4 + 4.6 * up * up; M.makeRotationZ(Math.PI / 2); M.setPosition(s.sx, H, s.sy); herd.add('f_nuke', 0, M, c); fx.now(GLOW, s.sx, H - 0.9, s.sy, 4, 4, 0, 0xffa040, 1); if (Math.random() < dt * 60) fx.add(puff(), s.sx, H - 1, s.sy, { life: 2, s0: 0.5, s1: 1.7, c0: 0xf4efe6, c1: 0xb8b2aa, a: 0.75, vy: -1, drag: 1 }); for (let i = 0; i < 2; i++) fx.add(fire(), s.sx + rnd(-0.1, 0.1), H - 0.9, s.sy + rnd(-0.1, 0.1), { life: 0.3, s0: 0.6, s1: 0.2, c0: 0xffe090, c1: 0xff5010, add: 0.9, vy: -3 }); }

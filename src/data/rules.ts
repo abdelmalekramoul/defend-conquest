@@ -125,12 +125,12 @@ bld('c_uplink', 'Sky Uplink', 'coalition', 2, 2, { cost: 1500, hp: 700, power: -
 const def = (id: string, name: string, side: Side, w: number, h: number, d: Partial<Def>) => bld(id, name, side, w, h, { tab: 'def', armor: 'def', ...d });
 def('c_wall', 'Concrete Wall', 'coalition', 1, 1, { cost: 100, hp: 350, needs: ['barracks'], sight: 1, text: 'Stops ground units. Click again in line to fill the gap.' });
 def('d_wall', 'Steel Wall', 'dominion', 1, 1, { cost: 100, hp: 350, needs: ['barracks'], sight: 1, text: 'Stops ground units. Click again in line to fill the gap.' });
-def('c_gun', 'Pillbox', 'coalition', 1, 1, { cost: 500, hp: 550, needs: ['barracks'], sight: 7, turret: true, turn: 6, gun: W.bunkerGun, muzzle: [0.55, 0.42], text: 'Machine gun against soldiers.' });
-def('d_gun', 'Sentry Gun', 'dominion', 1, 1, { cost: 500, hp: 550, needs: ['barracks'], sight: 7, turret: true, turn: 6, gun: W.sentry, muzzle: [0.6, 0.62], text: 'Machine gun against soldiers.' });
-def('c_sam', 'Sky Shield', 'coalition', 1, 1, { cost: 1000, hp: 800, power: -50, needs: ['barracks'], sight: 9, turret: true, turn: 5, gun: W.sam, muzzle: [0.3, 0.85], text: 'Missiles against aircraft only.' });
-def('d_flak', 'Flak Cannon', 'dominion', 1, 1, { cost: 1000, hp: 800, power: -50, needs: ['barracks'], sight: 9, turret: true, turn: 5, gun: W.flakGun, muzzle: [0.6, 1.0], text: 'Shells against aircraft only.' });
-def('c_tower', 'Helios Tower', 'coalition', 1, 1, { cost: 1500, hp: 700, power: -75, needs: ['radar'], sight: 9, gun: W.tower, muzzle: [0, 2.05], text: 'Strong light beam. Towers close together add their light.' });
-def('d_coil', 'Storm Coil', 'dominion', 1, 1, { cost: 1500, hp: 700, power: -75, needs: ['radar'], sight: 9, gun: W.coil, muzzle: [0, 1.95], text: 'Lightning. Shock troopers next to it keep it charged and stronger.' });
+def('c_gun', 'Pillbox', 'coalition', 1, 1, { cost: 500, hp: 550, needs: ['barracks'], sight: 7, turret: true, turn: 6, gun: W.bunkerGun, muzzle: [0.62, 0.4], text: 'Machine gun against soldiers.' });
+def('d_gun', 'Sentry Gun', 'dominion', 1, 1, { cost: 500, hp: 550, needs: ['barracks'], sight: 7, turret: true, turn: 6, gun: W.sentry, muzzle: [0.74, 0.43], text: 'Machine gun against soldiers.' });
+def('c_sam', 'Sky Shield', 'coalition', 1, 1, { cost: 1000, hp: 800, power: -50, needs: ['barracks'], sight: 9, turret: true, turn: 5, gun: W.sam, muzzle: [0.36, 0.79], text: 'Missiles against aircraft only.' });
+def('d_flak', 'Flak Cannon', 'dominion', 1, 1, { cost: 1000, hp: 800, power: -50, needs: ['barracks'], sight: 9, turret: true, turn: 5, gun: W.flakGun, muzzle: [0.62, 1.14], text: 'Shells against aircraft only.' });
+def('c_tower', 'Helios Tower', 'coalition', 1, 1, { cost: 1500, hp: 700, power: -75, needs: ['radar'], sight: 9, gun: W.tower, muzzle: [0, 1.74], text: 'Strong light beam. Towers close together add their light.' });
+def('d_coil', 'Storm Coil', 'dominion', 1, 1, { cost: 1500, hp: 700, power: -75, needs: ['radar'], sight: 9, gun: W.coil, muzzle: [0, 1.92], text: 'Lightning. Shock troopers next to it keep it charged and stronger.' });
 def('c_gate', 'Phase Gate', 'coalition', 3, 3, { cost: 2500, hp: 900, armor: 'bld', power: -200, needs: ['lab'], limit: 1, super: 'gate', charge: 240, text: 'Moves a group of vehicles anywhere on the map.' });
 def('d_veil', 'Iron Veil', 'dominion', 3, 3, { cost: 2500, hp: 900, armor: 'bld', power: -200, needs: ['lab'], limit: 1, super: 'veil', charge: 240, text: 'Makes a group of vehicles or buildings unbreakable for a while.' });
 def('c_lance', 'Orbital Lance', 'coalition', 3, 3, { cost: 5000, hp: 1100, armor: 'bld', power: -200, needs: ['lab'], limit: 1, super: 'lance', charge: 480, text: 'A beam from space that burns everything it touches.' });
@@ -157,16 +157,16 @@ inf('major', 'Major Rurik', 'dominion', { cost: 1200, hp: 260, speed: 1.7, sight
 // ---------------------------------------------------------------- vehicles
 const veh = (id: string, name: string, side: Def['side'], d: Partial<Def>) => add(id, name, side, 'veh', { tab: 'veh', armor: 'heavy', r: 0.62, turn: 3.4, muzzle: [0.7, 0.5], ...d });
 veh('c_hauler', 'Phase Hauler', 'coalition', { cost: 1400, hp: 1000, speed: 1.9, turn: 3, sight: 4, r: 0.55, crusher: true, needs: ['factory', 'refinery'], text: 'Digs ore, then jumps straight back to the refinery.' });
-veh('d_hauler', 'Armed Hauler', 'dominion', { cost: 1400, hp: 1100, speed: 1.9, turn: 3, sight: 5, r: 0.55, crusher: true, turret: true, gun: W.minerGun, muzzle: [0.35, 0.85], needs: ['factory', 'refinery'], text: 'Digs ore and defends itself with a machine gun.' });
-veh('lynx', 'Lynx Tank', 'coalition', { cost: 700, hp: 335, speed: 2.4, sight: 7, turret: true, crusher: true, gun: W.lynx, muzzle: [0.75, 0.48], needs: ['factory'], text: 'Fast battle tank.' });
-veh('bison', 'Bison Tank', 'dominion', { cost: 900, hp: 430, speed: 2.0, turn: 3, sight: 7, turret: true, crusher: true, gun: W.bison, muzzle: [0.85, 0.5], needs: ['factory'], text: 'Heavy battle tank.' });
-veh('falcon', 'Falcon', 'coalition', { cost: 600, hp: 220, armor: 'light', speed: 3.2, turn: 5, sight: 9, r: 0.56, turret: true, seats: 4, gun: W.falcon, muzzle: [0.25, 0.75], needs: ['factory'], text: 'Fast missile car against aircraft and light vehicles. Carries four soldiers.' });
-veh('flaktrack', 'Flak Track', 'dominion', { cost: 500, hp: 200, armor: 'light', speed: 3, turn: 5, sight: 8, r: 0.56, turret: true, seats: 5, gun: W.flakTrack, muzzle: [0.35, 0.85], needs: ['factory'], text: 'Against aircraft and soldiers. Carries five soldiers.' });
-veh('ripper', 'Ripper Drone', 'dominion', { cost: 500, hp: 120, armor: 'light', speed: 4, turn: 9, sight: 7, r: 0.26, gun: W.drone, muzzle: [0.3, 0.2], needs: ['factory', 'radar'], text: 'Jumps into a vehicle and tears it apart from inside.' });
-veh('thunder', 'Thunder Launcher', 'dominion', { cost: 800, hp: 160, armor: 'light', speed: 1.8, turn: 3, sight: 8, gun: W.thunder, muzzle: [0, 0.8], needs: ['factory', 'radar'], text: 'Heavy rocket with a very long range. Best against buildings.' });
-veh('phantom', 'Phantom Tank', 'coalition', { cost: 1000, hp: 260, speed: 2.4, sight: 8, gun: W.phantom, turret: true, crusher: true, muzzle: [0.7, 0.5], needs: ['factory', 'lab'], text: 'Looks like a tree to the enemy when it stands still.' });
-veh('helios', 'Helios Tank', 'coalition', { cost: 1200, hp: 200, armor: 'light', speed: 1.7, sight: 10, gun: W.helios, turret: true, muzzle: [0.55, 0.8], needs: ['factory', 'lab'], text: 'Light beam with a long range that jumps to targets nearby.' });
-veh('behemoth', 'Behemoth', 'dominion', { cost: 1750, hp: 900, speed: 1.45, turn: 2, sight: 7, r: 0.7, turret: true, crusher: true, heals: 3, gun: W.behemoth, gun2: W.behemothAir, muzzle: [1.0, 0.62], needs: ['factory', 'lab'], text: 'Two heavy cannons and missiles against aircraft. Repairs itself.' });
+veh('d_hauler', 'Armed Hauler', 'dominion', { cost: 1400, hp: 1100, speed: 1.9, turn: 3, sight: 5, r: 0.55, crusher: true, turret: true, gun: W.minerGun, muzzle: [0.66, 0.59], needs: ['factory', 'refinery'], text: 'Digs ore and defends itself with a machine gun.' });
+veh('lynx', 'Lynx Tank', 'coalition', { cost: 700, hp: 335, speed: 2.4, sight: 7, turret: true, crusher: true, gun: W.lynx, muzzle: [0.98, 0.35], needs: ['factory'], text: 'Fast battle tank.' });
+veh('bison', 'Bison Tank', 'dominion', { cost: 900, hp: 430, speed: 2.0, turn: 3, sight: 7, turret: true, crusher: true, gun: W.bison, muzzle: [1.05, 0.35], needs: ['factory'], text: 'Heavy battle tank.' });
+veh('falcon', 'Falcon', 'coalition', { cost: 600, hp: 220, armor: 'light', speed: 3.2, turn: 5, sight: 9, r: 0.56, turret: true, seats: 4, gun: W.falcon, muzzle: [0.1, 0.52], needs: ['factory'], text: 'Fast missile car against aircraft and light vehicles. Carries four soldiers.' });
+veh('flaktrack', 'Flak Track', 'dominion', { cost: 500, hp: 200, armor: 'light', speed: 3, turn: 5, sight: 8, r: 0.56, turret: true, seats: 5, gun: W.flakTrack, muzzle: [0.3, 0.64], needs: ['factory'], text: 'Against aircraft and soldiers. Carries five soldiers.' });
+veh('ripper', 'Ripper Drone', 'dominion', { cost: 500, hp: 120, armor: 'light', speed: 4, turn: 9, sight: 7, r: 0.26, gun: W.drone, muzzle: [0.3, 0.1], needs: ['factory', 'radar'], text: 'Jumps into a vehicle and tears it apart from inside.' });
+veh('thunder', 'Thunder Launcher', 'dominion', { cost: 800, hp: 160, armor: 'light', speed: 1.8, turn: 3, sight: 8, gun: W.thunder, muzzle: [0.35, 0.65], needs: ['factory', 'radar'], text: 'Heavy rocket with a very long range. Best against buildings.' });
+veh('phantom', 'Phantom Tank', 'coalition', { cost: 1000, hp: 260, speed: 2.4, sight: 8, gun: W.phantom, turret: true, crusher: true, muzzle: [0.85, 0.32], needs: ['factory', 'lab'], text: 'Looks like a tree to the enemy when it stands still.' });
+veh('helios', 'Helios Tank', 'coalition', { cost: 1200, hp: 200, armor: 'light', speed: 1.7, sight: 10, gun: W.helios, turret: true, muzzle: [0.2, 0.56], needs: ['factory', 'lab'], text: 'Light beam with a long range that jumps to targets nearby.' });
+veh('behemoth', 'Behemoth', 'dominion', { cost: 1750, hp: 900, speed: 1.45, turn: 2, sight: 7, r: 0.7, turret: true, crusher: true, heals: 3, gun: W.behemoth, gun2: W.behemothAir, muzzle: [1.16, 0.49], needs: ['factory', 'lab'], text: 'Two heavy cannons and missiles against aircraft. Repairs itself.' });
 for (const [s, side] of [['c', 'coalition'], ['d', 'dominion']] as const)
   veh(`${s}_mhq`, 'Mobile HQ', side, { cost: 3000, hp: 1100, speed: 1.3, turn: 2, sight: 7, r: 0.7, crusher: true, needs: ['factory', 'depot'], text: 'Deploy it (D) to open a new headquarters.' });
 
@@ -175,10 +175,10 @@ air('kestrel', 'Kestrel Jet', 'coalition', { cost: 1200, hp: 170, speed: 6.5, tu
 air('airship', 'Titan Airship', 'dominion', { cost: 2000, hp: 2200, speed: 1.05, turn: 0.9, sight: 8, r: 1, fly: 3.8, needs: ['factory', 'lab'], gun: W.bombs, muzzle: [0, -0.3], text: 'Slow and very strong. Drops heavy bombs on what is below it.' });
 
 const sea = (id: string, name: string, side: Side, d: Partial<Def>) => add(id, name, side, 'sea', { tab: 'veh', armor: 'ship', r: 0.7, turn: 1.6, needs: ['yard'], ...d });
-sea('destroyer', 'Destroyer', 'coalition', { cost: 1000, hp: 700, speed: 2.1, sight: 9, turret: true, gun: W.destroyer, muzzle: [0.8, 0.6], text: 'Strong gun against ships, tanks and coast buildings.' });
-sea('cruiser', 'Aegis Cruiser', 'coalition', { cost: 1200, hp: 850, speed: 1.8, sight: 10, turret: true, gun: W.aegis, muzzle: [0.2, 0.9], needs: ['yard', 'radar'], text: 'Clears the sky with missiles.' });
+sea('destroyer', 'Destroyer', 'coalition', { cost: 1000, hp: 700, speed: 2.1, sight: 9, turret: true, gun: W.destroyer, muzzle: [1.12, 0.33], text: 'Strong gun against ships, tanks and coast buildings.' });
+sea('cruiser', 'Aegis Cruiser', 'coalition', { cost: 1200, hp: 850, speed: 1.8, sight: 10, turret: true, gun: W.aegis, muzzle: [-0.3, 0.55], needs: ['yard', 'radar'], text: 'Clears the sky with missiles.' });
 sea('sub', 'Shark Submarine', 'dominion', { cost: 1000, hp: 600, speed: 2.1, sight: 7, gun: W.torpedo, muzzle: [0.9, 0], text: 'Hidden under water until it fires its torpedoes.' });
-sea('dread', 'Missile Cruiser', 'dominion', { cost: 2000, hp: 900, speed: 1.5, sight: 9, gun: W.dread, muzzle: [0, 0.8], needs: ['yard', 'lab'], text: 'Two big rockets that reach far inland.' });
+sea('dread', 'Missile Cruiser', 'dominion', { cost: 2000, hp: 900, speed: 1.5, sight: 9, gun: W.dread, muzzle: [0.5, 0.7], needs: ['yard', 'lab'], text: 'Two big rockets that reach far inland.' });
 
 export const LIST = Object.values(DEFS);
 export const isBuilding = (id: string) => DEFS[id].kind === 'bld';

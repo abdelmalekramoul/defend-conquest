@@ -51,21 +51,19 @@ void main() { float k = floor(iB.z); vAdd = fract(iB.z) * 1.0102; bool flat_ = k
 vec3 R = vec3(.70711, 0., -.70711), U = flat_ ? vec3(-.70711, 0., -.70711) : vec3(-.35355, .86603, -.35355), F = vec3(.61237, .5, .61237); vec3 p = iA.xyz + R * r.x + U * r.y; if (!flat_) p += F * (position.x * iB.x * iB.w + (vK == 9. || vK == 12. ? .12 : min(1.6, iB.y * .55) + .1)); else p += F * .22;
 vW = iA.xz; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`;
 const FRAG = `uniform sampler2D uAtlas; ${FOG_GLSL} varying vec2 vU; varying vec4 vC; varying float vK; varying float vAdd; varying vec2 vW;
-void main() { vec2 c = vec2(mod(vK + .1, 4.), floor((vK + .1) / 4.)); c.x = floor(c.x); vec4 t = texture2D(uAtlas, (c + .008 + vU * .984) / 4.); float a = t.g * vC.a * smoothstep(.05, .5, shroud(vW)); gl_FragColor = vec4(vC.rgb * t.r * a, a * (1. - vAdd)); if (a < .003) discard; }`;
+void main() { vec2 c = vec2(mod(vK + .1, 4.), floor((vK + .1) / 4.)); c.x = floor(c.x); vec4 t = texture2D(uAtlas, (c + .008 + vU * .984) / 4.); float a = t.g * vC.a * smoothstep(.05, .5, shroud(vW)); vec3 l = vK > 3.5 && vK < 5.5 ? mix(vec3(.42, .13, .04), vec3(1.3, 1.24, 1.1), t.r * t.r) * (.2 + t.r) : vec3(t.r); gl_FragColor = vec4(vC.rgb * l * a, a * (1. - vAdd)); if (a < .003) discard; }`;
 
 /** All the small pictures are worked out here once, at the start. Red is brightness, green is how solid it is. */
 function atlas() {
   const W = S * 4, d = new Uint8Array(W * W * 4), n1 = new Noise(5), n2 = new Noise(17), put = (k: number, f: (x: number, y: number, r: number) => [number, number]) => { const ox = (k % 4) * S, oy = Math.floor(k / 4) * S; for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const x = (i + 0.5) / S * 2 - 1, y = (j + 0.5) / S * 2 - 1, r = Math.hypot(x, y), [b, a] = f(x, y, r), o = ((oy + j) * W + ox + i) * 4; d[o] = clamp(b) * 255; d[o + 1] = clamp(a) * 255; d[o + 3] = 255; } };
   put(GLOW, (_x, _y, r) => [1, Math.max(0, 1 - r) ** 2.4]);
-  // puffs are heaps of balls, lit from the upper left like everything else
-  for (let k = 0; k < 5; k++) put(SMOKE + k, (x, y, r) => {
-    const q = k * 9.7, w = 0.2, X = x + w * n1.fbm(x * 2 + q, y * 2, 3), Y = y + w * n2.fbm(x * 2, y * 2 + q, 3); let h = 0, nx = 0, ny = 0;
-    for (let i = 0; i < 11; i++) { const a = i * 2.4 + q, e = 0.52 * Math.sqrt(i / 11), R = 0.42 - 0.018 * i, dx = X - Math.cos(a) * e, dy = Y - Math.sin(a) * e, z = R * R - dx * dx - dy * dy; if (z > 0 && Math.sqrt(z) + 0.1 * (i % 3) > h) { h = Math.sqrt(z) + 0.1 * (i % 3); nx = dx / R; ny = dy / R; } }
-    const l = 0.62 - 0.34 * nx + 0.36 * ny + 0.22 * n1.fbm(X * 5 + q, Y * 5, 3), al = smooth(0.02, 0.3, h) * smooth(1, 0.72, r);
-    return k < 3 ? [l, al] : [smooth(0.05, 0.62, h + 0.25 * n1.fbm(X * 4 + q, Y * 4, 3)) * 1.05, al];
-  });
-  put(RING, (_x, _y, r) => [1, smooth(0.62, 0.86, r) * smooth(0.99, 0.88, r)]);
-  put(STAR, (x, y, r) => { const a = Math.atan2(y, x), p = Math.abs(Math.cos(a * 2.5)) ** 9 * 0.8 + 0.25; return [1, clamp(1.3 - r / p) ** 1.5 + Math.max(0, 1 - r * 2.2)]; });
+  // smoke and fire are thick where the noise is thick; the side that has less smoke towards the upper left is the bright one
+  for (let k = 0; k < 5; k++) {
+    const q = k * 9.7, thick = (x: number, y: number) => { const u = x + 0.34 * n1.fbm(x * 1.7 + q, y * 1.7, 3), v = y + 0.34 * n2.fbm(x * 1.7, y * 1.7 + q, 3), r = Math.hypot(u, v); return 1.02 - 1.25 * r ** 1.35 + 0.62 * n1.fbm(u * 2.6 + q, v * 2.6, 5); };
+    put(SMOKE + k, (x, y, r) => { const D = thick(x, y), e = smooth(1, 0.8, r); if (D <= 0 || e <= 0) return [0.5, 0]; const l = 0.6 + 1.15 * (D - thick(x - 0.075, y + 0.075)) + 0.4 * (D - thick(x - 0.24, y + 0.24)) + 0.1 * y; return k < 3 ? [clamp(l, 0.16, 1), smooth(0, 0.62, D) * e] : [clamp(0.12 + 0.95 * D * D + 0.5 * (l - 0.6)), smooth(0.02, 0.42, D) * e]; });
+  }
+  put(RING, (x, y, r) => { const n = n1.fbm(x * 4.5, y * 4.5, 4), q = r + n * 0.09; return [1, smooth(0.58, 0.84, q) * smooth(0.98, 0.86, q) * clamp(0.75 + n * 1.3)]; });
+  put(STAR, (x, y, r) => { const a = Math.atan2(y, x), p = 0.24 + 0.8 * Math.abs(Math.sin(a * 3.5 + 1) * Math.cos(a * 2 + 0.6)) ** 2.6; return [1, (clamp(1.3 - r / p) ** 1.5 + Math.max(0, 1 - r * 2.2)) * smooth(1, 0.6, r)]; });
   put(SPARK, (x, y) => [1, Math.max(0, 1 - Math.abs(y) * 1.4) ** 2 * Math.max(0, 1 - Math.abs(x)) ** 0.8]);
   put(BEAM, (x, y) => [1, Math.max(0, 1 - Math.abs(y)) ** 2 * smooth(1, 0.94, Math.abs(x))]);
   put(DUST, (x, y, r) => [0.75 + 0.35 * n1.fbm(x * 3, y * 3, 3) + 0.2 * y, smooth(1, 0.15, r + 0.35 * n2.fbm(x * 2.2, y * 2.2, 4))]);

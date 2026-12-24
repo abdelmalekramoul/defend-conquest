@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clamp } from '../core/math.ts';
-import type { Field } from '../sim/field.ts';
-import { noiseTexture, shared } from './skin.ts';
+import type { Field, Theme } from '../sim/field.ts';
+import { SUN, WEATHER, develop, sky } from './light.ts';
+import { lite, shared } from './skin.ts';
 
 const S2 = Math.SQRT2, SIN = 0.5, COS = Math.cos(Math.PI / 6);
 /** Width of one map tile on the screen at normal zoom. */
@@ -16,18 +16,18 @@ export type Quality = 0 | 1 | 2;
 export class Stage {
   r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 260);
   w = 1; h = 1; zoom = 1; x = 0; y = 0; shake = 0; field: Field | null = null; quality: Quality;
-  private sun = new THREE.DirectionalLight(0xfff0d8, 3.1); private sky = new THREE.HemisphereLight(0xcfe2ff, 0x6b6248, 1.05); private flashes: { l: THREE.PointLight; t: number; life: number; k: number }[] = []; private ratio = 1; private jx = 0; private jy = 0;
+  private sun = new THREE.DirectionalLight(); private skies: Partial<Record<Theme, THREE.Texture>> = {}; private flashes: { l: THREE.PointLight; t: number; life: number; k: number }[] = []; private ratio = 1; private jx = 0; private jy = 0;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
-    this.quality = quality; const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: quality > 0, powerPreference: 'high-performance', alpha: false });
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; r.setClearColor(0, 1); r.info.autoReset = false;
-    const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.5; pm.dispose(); shared.uN.value ??= noiseTexture();
-    const { sun } = this; sun.castShadow = true; const s = [1024, 2048, 4096][quality]; sun.shadow.mapSize.set(s, s); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.025; sun.shadow.radius = 1.6; this.scene.add(sun, sun.target, this.sky);
+    this.quality = quality; lite.on = quality === 0; const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: quality > 0, powerPreference: 'high-performance', alpha: false });
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.setClearColor(0, 1); develop(r); r.info.autoReset = false;
+    this.mood('green');
+    const { sun } = this; sun.castShadow = true; const s = [1024, 2048, 4096][quality]; sun.shadow.mapSize.set(s, s); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.025; sun.shadow.radius = 1.6; this.scene.add(sun, sun.target);
     for (let i = 0; i < [0, 3, 6][quality]; i++) { const l = new THREE.PointLight(0xffa050, 0, 9, 1.7); l.position.y = -50; this.flashes.push({ l, t: 1, life: 1, k: 0 }); this.scene.add(l); }
     this.ratio = Math.min(devicePixelRatio || 1, [1, 1.5, 2][quality]); r.setPixelRatio(this.ratio);
   }
-  /** Colours of the light for each kind of land. */
-  mood(theme: 'green' | 'snow' | 'desert') { this.sun.color.set({ green: 0xfff0d8, snow: 0xf4f2ff, desert: 0xffe6c0 }[theme]); this.sun.intensity = { green: 3.5, snow: 2.55, desert: 3.2 }[theme]; this.sky.color.set({ green: 0xcfe2ff, snow: 0xd6e6ff, desert: 0xdfe4f4 }[theme]); this.sky.intensity = { green: 0.95, snow: 0.78, desert: 0.85 }[theme]; }
+  /** Sun, sky and dust for each kind of land. */
+  mood(theme: Theme) { const w = WEATHER[theme]; this.sun.color.set(w.sun); this.sun.intensity = w.power; this.scene.environment = this.skies[theme] ??= sky(this.r, theme); this.scene.environmentIntensity = w.sky; this.r.toneMappingExposure = w.expose; shared.uDust.value.setRGB(w.dust[0], w.dust[1], w.dust[2]); shared.uSnow.value = theme === 'snow' ? 1 : 0; }
   /** Makes the picture coarser when the computer cannot keep up. */
   scaleTo(k: number) { const p = Math.max(0.6, Math.min(this.ratio, k)); if (Math.abs(p - this.r.getPixelRatio()) > 0.01) this.r.setPixelRatio(p); }
   get full() { return this.ratio; }
@@ -58,7 +58,7 @@ export class Stage {
   /** True when something around this point can be seen. */
   sees(x: number, y: number, r: number) { const X = this.px(x, y), Y = this.py(x, y, 0), k = r * this.ppu; return X > -k && X < this.w + k && Y > -k && Y < this.h + k; }
 
-  flash(x: number, z: number, y: number, color: number, k: number, life: number) { let f = this.flashes[0]; if (!f || !this.sees(x, z, 6)) return; for (const q of this.flashes) if (q.t / q.life > f.t / f.life) f = q; f.l.color.set(color); f.l.position.set(x, y, z); f.t = 0; f.life = life; f.k = k; }
+  flash(x: number, z: number, y: number, color: number, k: number, life: number) { let f = this.flashes[0]; if (!f || !this.sees(x, z, 6)) return; for (const q of this.flashes) if (q.t / q.life > f.t / f.life) f = q; f.l.color.set(color); f.l.position.set(x, y, z); f.t = 0; f.life = life; f.k = k * 0.42; }
 
   render(dt: number) {
     const { cam, sun, ppu } = this, ax = this.w / 2 / ppu, ay = this.h / 2 / ppu;
@@ -67,7 +67,7 @@ export class Stage {
     cam.left = -ax - this.jx / ppu; cam.right = ax - this.jx / ppu; cam.top = ay + this.jy / ppu; cam.bottom = -ay + this.jy / ppu; cam.updateProjectionMatrix();
     cam.position.set(this.x + (COS / S2) * 120, SIN * 120, this.y + (COS / S2) * 120); cam.lookAt(this.x, 0, this.y); cam.updateMatrixWorld();
     // the shadow picture covers just what is on the screen, and moves in whole dots so that edges do not crawl
-    const z = new THREE.Vector3(-36, 46, 22).normalize(), X = new THREE.Vector3(-1, 0, -1).cross(z).normalize(), Y = z.clone().cross(X), d = new THREE.Vector3(); let ex = 0, ey = 0;
+    const z = SUN, X = new THREE.Vector3(-1, 0, -1).cross(z).normalize(), Y = z.clone().cross(X), d = new THREE.Vector3(); let ex = 0, ey = 0;
     for (const a of [-1, 1]) for (const b of [-1, 1]) for (const t of [-1, 5]) { const u = a * ax * S2, v = ((b * ay + t * COS) * S2) / SIN; d.set((v + u) / 2, t, (v - u) / 2); ex = Math.max(ex, Math.abs(d.dot(X))); ey = Math.max(ey, Math.abs(d.dot(Y))); }
     ex = Math.ceil(ex + 2); ey = Math.ceil(ey + 1); const n = sun.shadow.mapSize.x, tx = (2 * ex) / n, ty = (2 * ey) / n; d.set(this.x, 0, this.y); const sx = d.dot(X), sy = d.dot(Y); d.addScaledVector(X, Math.round(sx / tx) * tx - sx).addScaledVector(Y, Math.round(sy / ty) * ty - sy);
     sun.target.position.copy(d); sun.position.copy(d).addScaledVector(z, 70); const c = sun.shadow.camera; c.up.set(-1, 0, -1); if (c.right !== ex || c.top !== ey) { c.left = -ex; c.right = ex; c.top = ey; c.bottom = -ey; c.near = 5; c.far = 160; c.updateProjectionMatrix(); }

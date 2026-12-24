@@ -1,0 +1,2 @@
+/** Numbers of the painted signs in the picture that render/signs.ts draws. */
+export const SIGN = { wing: 0, gear: 1, h: 2, ring: 3, arrow: 4, bolt: 5, atom: 6, cross: 7, n07: 8, n12: 9, n24: 10, n31: 11, n45: 12, n58: 13, n66: 14, n83: 15, a1: 16, a2: 17, a3: 18, a4: 19, step: 20, fuel: 21, danger: 22, warn: 23, star: 24, bars: 25, dash: 26, box: 27, d01: 28, d02: 29, shop: 30, lift: 31 } as const;
